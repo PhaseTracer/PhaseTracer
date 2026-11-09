@@ -131,21 +131,21 @@ namespace PhaseTracer {
     std::array<double, 3>
     EquationOfState::eval_false_potential(double T) const
     {
-        check_temperature_range(T, "eval_false_potential");
+        check_range_false(T, "eval_false_potential");
         return eval_potential_spline(this->false_potential_spline, T);
     }
 
     std::array<double, 3>
     EquationOfState::eval_true_potential(double T) const
     {
-        check_temperature_range(T, "eval_true_potential");
+        check_range_true(T, "eval_true_potential");
         return eval_potential_spline(this->true_potential_spline, T);
     }
 
     std::pair<double, double>
     EquationOfState::get_energy(double T)  const
     {
-        check_temperature_range(T, "get_energy");
+        check_range_both(T, "get_energy");
         double e_plus = alglib::spline1dcalc(this->e_plus_spline, T);
         double e_minus = alglib::spline1dcalc(this->e_minus_spline, T);
         return {e_plus, e_minus};
@@ -154,7 +154,7 @@ namespace PhaseTracer {
     std::pair<double, double>
     EquationOfState::get_pressure(double T)  const
     {
-        check_temperature_range(T, "get_pressure");
+        check_range_both(T, "get_pressure");
         double p_plus = alglib::spline1dcalc(this->p_plus_spline, T);
         double p_minus = alglib::spline1dcalc(this->p_minus_spline, T);
         return {p_plus, p_minus};
@@ -163,7 +163,7 @@ namespace PhaseTracer {
     std::pair<double, double>
     EquationOfState::get_enthalpy(double T)  const
     {
-        check_temperature_range(T, "get_enthalpy");
+        check_range_both(T, "get_enthalpy");
         double w_plus = alglib::spline1dcalc(this->w_plus_spline, T);
         double w_minus = alglib::spline1dcalc(this->w_minus_spline, T);
         return {w_plus, w_minus};
@@ -172,7 +172,7 @@ namespace PhaseTracer {
     std::pair<double, double>
     EquationOfState::get_entropy(double T)  const
     {
-        check_temperature_range(T, "get_entropy");
+        check_range_both(T, "get_entropy");
         double s_plus = alglib::spline1dcalc(this->s_plus_spline, T);
         double s_minus = alglib::spline1dcalc(this->s_minus_spline, T);
         return {s_plus, s_minus};
@@ -181,7 +181,7 @@ namespace PhaseTracer {
     std::pair<std::vector<double>, std::vector<double>>
     EquationOfState::get_energy_derivs(double T)  const
     {
-        check_temperature_range(T, "get_energy_derivs");
+        check_range_both(T, "get_energy_derivs");
 
         double e_plus, de_plus, dde_plus;
         double e_minus, de_minus, dde_minus;
@@ -195,7 +195,7 @@ namespace PhaseTracer {
     std::pair<std::vector<double>, std::vector<double>>
     EquationOfState::get_pressure_derivs(double T) const
     {
-        check_temperature_range(T, "get_pressure_derivs");
+        check_range_both(T, "get_pressure_derivs");
 
         double p_plus, dp_plus, ddp_plus;
         double p_minus, dp_minus, ddp_minus;
@@ -209,7 +209,7 @@ namespace PhaseTracer {
     std::pair<double, double>
     EquationOfState::get_sound_speed(double T)  const
     {
-        check_temperature_range(T, "get_sound_speed");
+        check_range_both(T, "get_sound_speed");
         double dp_plus = get_pressure_derivs(T).first[1];
         double de_plus = get_energy_derivs(T).first[1];
         double dp_minus = get_pressure_derivs(T).second[1];
@@ -225,7 +225,7 @@ namespace PhaseTracer {
     EquationOfState::get_theta(double T, bool use_munu)  const
     {
         // TODO add theta_bag and theta_munu
-        check_temperature_range(T, "get_theta");
+        check_range_both(T, "get_theta");
         double e_plus = alglib::spline1dcalc(this->e_plus_spline, T);
         double p_plus = alglib::spline1dcalc(this->p_plus_spline, T);
         double e_minus = alglib::spline1dcalc(this->e_minus_spline, T);
@@ -250,63 +250,63 @@ namespace PhaseTracer {
     double
     EquationOfState::get_energy_plus(double T) const
     {
-        check_temperature_range(T, "get_energy_plus");
+        check_range_false(T, "get_energy_plus");
         return alglib::spline1dcalc(this->e_plus_spline, T);
     }
 
     double
     EquationOfState::get_energy_minus(double T) const
     {
-        check_temperature_range(T, "get_energy_minus");
+        check_range_true(T, "get_energy_minus");
         return alglib::spline1dcalc(this->e_minus_spline, T);
     }
 
     double
     EquationOfState::get_pressure_plus(double T) const
     {
-        check_temperature_range(T, "get_pressure_plus");
+        check_range_false(T, "get_pressure_plus");
         return alglib::spline1dcalc(this->p_plus_spline, T);
     }
 
     double
     EquationOfState::get_pressure_minus(double T) const
     {
-        check_temperature_range(T, "get_pressure_minus");
+        check_range_true(T, "get_pressure_minus");
         return alglib::spline1dcalc(this->p_minus_spline, T);
     }
 
     double
     EquationOfState::get_enthalpy_plus(double T) const
     {
-        check_temperature_range(T, "get_enthalpy_plus");
+        check_range_false(T, "get_enthalpy_plus");
         return alglib::spline1dcalc(this->w_plus_spline, T);
     }
 
     double
     EquationOfState::get_enthalpy_minus(double T) const
     {
-        check_temperature_range(T, "get_enthalpy_minus");
+        check_range_true(T, "get_enthalpy_minus");
         return alglib::spline1dcalc(this->w_minus_spline, T);
     }
 
     double
     EquationOfState::get_entropy_plus(double T) const
     {
-        check_temperature_range(T, "get_entropy_plus");
+        check_range_false(T, "get_entropy_plus");
         return alglib::spline1dcalc(this->s_plus_spline, T);
     }
 
     double
     EquationOfState::get_entropy_minus(double T) const
     {
-        check_temperature_range(T, "get_entropy_minus");
+        check_range_true(T, "get_entropy_minus");
         return alglib::spline1dcalc(this->s_minus_spline, T);
     }
 
     std::vector<double>
     EquationOfState::get_energy_derivs_plus(double T) const
     {
-        check_temperature_range(T, "get_energy_derivs_plus");
+        check_range_false(T, "get_energy_derivs_plus");
         double e, de, dde;
         alglib::spline1ddiff(this->e_plus_spline, T, e, de, dde);
         return {e, de, dde};
@@ -315,7 +315,7 @@ namespace PhaseTracer {
     std::vector<double>
     EquationOfState::get_energy_derivs_minus(double T) const
     {
-        check_temperature_range(T, "get_energy_derivs_minus");
+        check_range_true(T, "get_energy_derivs_minus");
         double e, de, dde;
         alglib::spline1ddiff(this->e_minus_spline, T, e, de, dde);
         return {e, de, dde};
@@ -324,7 +324,7 @@ namespace PhaseTracer {
     std::vector<double>
     EquationOfState::get_pressure_derivs_plus(double T) const
     {
-        check_temperature_range(T, "get_pressure_derivs_plus");
+        check_range_false(T, "get_pressure_derivs_plus");
         double p, dp, ddp;
         alglib::spline1ddiff(this->p_plus_spline, T, p, dp, ddp);
         return {p, dp, ddp};
@@ -333,7 +333,7 @@ namespace PhaseTracer {
     std::vector<double>
     EquationOfState::get_pressure_derivs_minus(double T) const
     {
-        check_temperature_range(T, "get_pressure_derivs_minus");
+        check_range_true(T, "get_pressure_derivs_minus");
         double p, dp, ddp;
         alglib::spline1ddiff(this->p_minus_spline, T, p, dp, ddp);
         return {p, dp, ddp};
@@ -342,7 +342,7 @@ namespace PhaseTracer {
     double
     EquationOfState::get_sound_speed_plus(double T) const
     {
-        check_temperature_range(T, "get_sound_speed_plus");
+        check_range_false(T, "get_sound_speed_plus");
         double dp = get_pressure_derivs_plus(T)[1];
         double de = get_energy_derivs_plus(T)[1];
         return std::sqrt(dp / de);
@@ -351,7 +351,7 @@ namespace PhaseTracer {
     double
     EquationOfState::get_sound_speed_minus(double T) const
     {
-        check_temperature_range(T, "get_sound_speed_minus");
+        check_range_true(T, "get_sound_speed_minus");
         double dp = get_pressure_derivs_minus(T)[1];
         double de = get_energy_derivs_minus(T)[1];
         return std::sqrt(dp / de);
@@ -360,7 +360,7 @@ namespace PhaseTracer {
     double
     EquationOfState::get_theta_plus(double T, bool use_munu) const
     {
-        check_temperature_range(T, "get_theta_plus");
+        check_range_false(T, "get_theta_plus");
 
         if(use_munu)
         {
@@ -378,7 +378,7 @@ namespace PhaseTracer {
     double
     EquationOfState::get_theta_minus(double T, bool use_munu) const
     {
-        check_temperature_range(T, "get_theta_minus");
+        check_range_true(T, "get_theta_minus");
 
         if(use_munu)
         {

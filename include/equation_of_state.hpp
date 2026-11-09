@@ -22,7 +22,9 @@
 #include <array>
 #include <vector>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <interpolation.h>
 
 #include "property.hpp"
@@ -119,7 +121,12 @@ public:
     EquationOfState& operator=(EquationOfState&&) = default;
 
     explicit EquationOfState(const Transition& transition_in) :
-    transition(transition_in), t_min(transition_in.false_phase.T.front()), t_max(transition_in.TC) {}
+    transition(transition_in), inverse(transition_in.inverse),
+    t_min_false(transition_in.false_phase.T.front()), t_max_false(transition_in.false_phase.T.back()),
+    t_min_true(transition_in.true_phase.T.front()), t_max_true(transition_in.true_phase.T.back()) {
+        if(!inverse) {t_min = transition_in.false_phase.T.front(); t_max = transition_in.TC;}
+        else {t_min = transition_in.TC; t_max = 0.995 * transition_in.false_phase.T.back();}
+    }
 
     /**
      * @brief Builds the pressure, energy, enthalpy and entropy splines in both phases, along with the potential splines.
@@ -325,9 +332,23 @@ private :
     /** Reference to transition for which the equation of state is computed */
     const Transition& transition;
 
-    /** Minimum and maximum temperatures for which the equation of state is computed. */
+    /** Whether the passed transition is an inverse transition or not. */
+    bool inverse;
+
+    /**
+     * Minimum and maximum temperatures of the transition.
+     */
     PROPERTY(double, t_min, 0.0);
     PROPERTY(double, t_max, 0.0);
+
+    /**
+     * Individual temperature bounds for each phase. Extrapolation can go
+     * beyond the t_min and t_max above.
+     */
+    PROPERTY(double, t_min_false, 0.0);
+    PROPERTY(double, t_max_false, 0.0);
+    PROPERTY(double, t_min_true, 0.0);
+    PROPERTY(double, t_max_true, 0.0);
 
     /** Splines for the potential and equation of state */
     alglib::spline1dinterpolant false_potential_spline;
@@ -347,15 +368,40 @@ private :
     /** Finds the normalisation from the zero-temp true vacuum energy */
     double find_normalisation(Phase true_vacuum);
 
-    /** Checks if the temperature is within the valid range */
-    void 
-    check_temperature_range(double T, const char* caller) const
+    /** Throws std::out_of_range if T lies outside [lo, hi] for the named phase */
+    static void
+    check_range(double T, double lo, double hi, const char* phase, const char* caller)
+    {
+        if (T < lo || T > hi)
+        {
+            std::ostringstream msg;
+            msg << caller << ": T = " << T << " outside " << phase << "-phase range [" << lo << ", " << hi << "]";
+            throw std::out_of_range(msg.str());
+        }
+    }
+
+    /** Checks the temperature against the false (plus) phase range */
+    void
+    check_range_false(double T, const char* caller) const
     {
         require_calculated(caller);
-        if (T < t_min || T > t_max)
-        {
-            throw std::out_of_range(std::string("Temperature out of interpolation bounds in ") + caller);
-        }
+        check_range(T, t_min_false, t_max_false, "false", caller);
+    }
+
+    /** Checks the temperature against the true (minus) phase range */
+    void
+    check_range_true(double T, const char* caller) const
+    {
+        require_calculated(caller);
+        check_range(T, t_min_true, t_max_true, "true", caller);
+    }
+
+    /** Checks the temperature against both phase ranges, for getters returning both phases */
+    void
+    check_range_both(double T, const char* caller) const
+    {
+        check_range_false(T, caller);
+        check_range_true(T, caller);
     }
 
     /** Checks if the equation of state has been calculated */

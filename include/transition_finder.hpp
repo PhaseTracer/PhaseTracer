@@ -53,6 +53,7 @@ struct Transition {
   Phase false_phase;
   Eigen::VectorXd true_vacuum;
   Eigen::VectorXd false_vacuum;
+  bool inverse;
   double gamma;
   std::vector<bool> changed;
   double delta_potential;
@@ -62,6 +63,7 @@ struct Transition {
   double TN;
   Eigen::VectorXd true_vacuum_TN;
   Eigen::VectorXd false_vacuum_TN;
+
   bool subcritical = false;
 
   Transition(Message message) : message(message) {};

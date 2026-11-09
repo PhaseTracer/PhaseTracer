@@ -204,18 +204,6 @@ namespace PhaseTracer {
             throw std::runtime_error("Not enough valid action points to build spline.");
         }
 
-        // write out the raw action, prefactor, and decay rate data for debugging
-        // std::ofstream debug_file("example/Benchmarks/data/THDM_debug_action_raw.csv");
-        // debug_file << "Temperature,Action,Prefactor,DecayRate\n";
-        // for (int i = 0; i < valid_temps.size(); i++) 
-        // {
-        //     debug_file << valid_temps[i] << "," 
-        //                << valid_log_actions[i] << "," 
-        //                << valid_log_prefactors[i] << "," 
-        //                << valid_log_gammas[i] << "\n";
-        // }
-        // debug_file.close();
-
         if (smoothing_window > 1)
         {
             LOG(debug) << "Smoothing action with window size " << smoothing_window << " and order " << smoothing_order;
@@ -229,7 +217,7 @@ namespace PhaseTracer {
         log_gamma_array.setcontent(valid_log_gammas.size(), valid_log_gammas.data());
 
         use_laurent = false;
-        t_join = t_max;
+        t_join = laurent_tc();
         if (laurent_tail && !fit_laurent_tail(valid_temps, valid_log_actions))
         {
             LOG(warning) << "Laurent tail fit near Tc failed; using the action spline up to t_max.";
@@ -248,33 +236,42 @@ namespace PhaseTracer {
     FalseVacuumDecayRate::fit_laurent_tail(const std::vector<double>& temps, const std::vector<double>& log_actions)
     {
         const int n = static_cast<int>(temps.size());
-        if (n < 5 || temps.back() >= t_max)
+        const double tc = laurent_tc();
+        const double sgn = laurent_sign();
+        const bool tc_sampled = inverse ? temps.front() <= t_min : temps.back() >= t_max;
+        if (n < 5 || tc_sampled)
         {
-            LOG(warning) << "Need at least 5 valid action points below Tc for the Laurent tail; found " << n << ".";
+            LOG(warning) << "Need at least 5 valid action points away from Tc for the Laurent tail; found " << n << ".";
             return false;
         }
 
-        // Spline below the join, including the join point itself
-        const int j = n - 3;
+        // The tail uses the three points nearest Tc
+        const int j = inverse ? 2 : n - 3;
+        const int step = inverse ? -1 : 1;
+
+        // Spline on the far side of the join, including the join point itself
+        const int spline_start = inverse ? j : 0;
+        const int spline_len = inverse ? n - j : j + 1;
         alglib::real_1d_array temp_array, log_action_array;
-        temp_array.setcontent(j + 1, temps.data());
-        log_action_array.setcontent(j + 1, log_actions.data());
+        temp_array.setcontent(spline_len, temps.data() + spline_start);
+        log_action_array.setcontent(spline_len, log_actions.data() + spline_start);
         alglib::spline1dbuildcubic(temp_array, log_action_array, this->log_action_spline);
 
         double y, dy, ddy;
         alglib::spline1ddiff(log_action_spline, temps[j], y, dy, ddy);
 
-        // Three value conditions plus matching d(S/T)/dT at the join; dS/dT = -dS/dx
+        // Three value conditions plus matching d(S/T)/dT at the join; x = sgn (Tc - T), so d/dT = -sgn d/dx
         Eigen::Matrix4d A;
         Eigen::Vector4d b;
         for (int k = 0; k < 3; k++)
         {
-            const double x = t_max - temps[j + k];
+            const int idx = j + step * k;
+            const double x = sgn * (tc - temps[idx]);
             A.row(k) << 1. / (x * x), 1. / x, 1., x;
-            b(k) = std::exp(log_actions[j + k]);
+            b(k) = std::exp(log_actions[idx]);
         }
-        const double x_join = t_max - temps[j];
-        A.row(3) << 2. / (x_join * x_join * x_join), 1. / (x_join * x_join), 0., -1.;
+        const double x_join = sgn * (tc - temps[j]);
+        A.row(3) << sgn * 2. / (x_join * x_join * x_join), sgn / (x_join * x_join), 0., -sgn;
         b(3) = std::exp(log_actions[j]) * dy;
 
         const auto lu = A.fullPivLu();
@@ -289,11 +286,11 @@ namespace PhaseTracer {
         }
         for (int k = 0; k < 4; k++) { laurent_coeffs[k] = coeffs(k); }
 
-        // The tail must stay positive all the way up to Tc
+        // The tail must stay positive all the way to Tc
         const int n_check = 100;
         for (int k = 0; k < n_check; k++)
         {
-            const double tt = temps[j] + (t_max - temps[j]) * k / n_check;
+            const double tt = temps[j] + (tc - temps[j]) * k / n_check;
             double s, ds, d2s;
             laurent_eval(tt, s, ds, d2s);
             if (!(s > 0.))
@@ -304,7 +301,7 @@ namespace PhaseTracer {
 
         t_join = temps[j];
         use_laurent = true;
-        LOG(debug) << "Laurent tail above T = " << t_join << " with coefficients ("
+        LOG(debug) << "Laurent tail " << (inverse ? "below" : "above") << " T = " << t_join << " with coefficients ("
                    << laurent_coeffs[0] << ", " << laurent_coeffs[1] << ", "
                    << laurent_coeffs[2] << ", " << laurent_coeffs[3] << ")";
         return true;
@@ -313,11 +310,13 @@ namespace PhaseTracer {
     void
     FalseVacuumDecayRate::laurent_eval(double temperature, double& s, double& ds, double& d2s) const
     {
-        // Keep x positive so evaluations at or above Tc stay large but finite
-        const double x = std::max(t_max - temperature, 1e-8 * t_max);
+        // Keep x positive so evaluations at or beyond Tc stay large but finite
+        const double tc = laurent_tc();
+        const double sgn = laurent_sign();
+        const double x = std::max(sgn * (tc - temperature), 1e-8 * tc);
         const auto& [a, b, c, d] = laurent_coeffs;
         s = a / (x * x) + b / x + c + d * x;
-        ds = 2. * a / (x * x * x) + b / (x * x) - d;
+        ds = sgn * (2. * a / (x * x * x) + b / (x * x) - d);
         d2s = 6. * a / (x * x * x * x) + 2. * b / (x * x * x);
     }
 
@@ -381,7 +380,7 @@ namespace PhaseTracer {
     FalseVacuumDecayRate::get_action(const double& temperature) const
     {
         require_calculated("get_action");
-        if (use_laurent && temperature > t_join)
+        if (in_laurent_tail(temperature))
         {
             double s, ds, d2s;
             laurent_eval(temperature, s, ds, d2s);
@@ -395,11 +394,11 @@ namespace PhaseTracer {
     FalseVacuumDecayRate::get_action_deriv(const double& temperature) const
     {
         require_calculated("get_action_deriv");
-        if (use_laurent && temperature > t_join)
+        if (in_laurent_tail(temperature))
         {
             double s, ds, d2s;
             laurent_eval(temperature, s, ds, d2s);
-            return ds*exp(s);
+            return ds; // laurent_eval gives d(S/T)/dT directly, matching dy*exp(y) below
         }
         double y, dy, ddy;
         alglib::spline1ddiff(log_action_spline, temperature, y, dy, ddy);
@@ -410,11 +409,11 @@ namespace PhaseTracer {
     FalseVacuumDecayRate::get_action_double_deriv(const double& temperature) const
     {
         require_calculated("get_action_double_deriv");
-        if (use_laurent && temperature > t_join)
+        if (in_laurent_tail(temperature))
         {
             double s, ds, d2s;
             laurent_eval(temperature, s, ds, d2s);
-            return (ds*ds + d2s) * exp(s);
+            return d2s; // laurent_eval gives d^2(S/T)/dT^2 directly, matching (dy*dy + ddy)*exp(y) below
         }
         double y, dy, ddy;
         alglib::spline1ddiff(log_action_spline, temperature, y, dy, ddy);
@@ -425,7 +424,7 @@ namespace PhaseTracer {
     FalseVacuumDecayRate::get_gamma(const double& temperature) const
     {
         require_calculated("get_gamma");
-        if (use_laurent && temperature > t_join)
+        if (in_laurent_tail(temperature))
         {
             double s, ds, d2s;
             laurent_eval(temperature, s, ds, d2s);

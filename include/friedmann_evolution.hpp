@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <chrono>
+#include <functional>
 #include <vector>
 #include <optional>
 #include <stdexcept>
@@ -156,7 +157,7 @@ public :
     NucleationHistory nucleation_history;
 
     FriedmannEvolution(FalseVacuumDecayRate& decay_rate_in, EquationOfState& eos_in) :
-    decay_rate(decay_rate_in), eos(eos_in)
+    decay_rate(decay_rate_in), eos(eos_in), inverse_transition(decay_rate.inverse)
     {}
 
     /**
@@ -315,8 +316,18 @@ private:
     /** Reference to equation of state class */
     EquationOfState& eos;
 
+    /** Whether the passed transition is an inverse transition or not. */
+    bool inverse_transition;
+
     double t_min = 0.0;
     double t_max = 0.0;
+
+    /** Bracket for T_true: the true phase EoS range, trimmed to where e(T) and p(T) are monotonic. Set by refine_temperature_bounds. */
+    double t_min_true = 0.0;
+    double t_max_true = 0.0;
+
+    /** Whether match_T_true has clamped T_true to its bracket during the current evolution (for logging once) */
+    bool true_temperature_clamped = false;
 
     /** Set by solve() once the Friedmann system has been solved and splined */
     bool solved = false;
@@ -354,6 +365,20 @@ private:
     /** @brief Refine the temperature bounds for the Friedmann evolution */
     void refine_temperature_bounds();
 
+    /**
+     * @brief Scans from T_start towards T_end in n_steps and returns the last temperature before e(T) or p(T)
+     * stops being monotonic (increasing with T), or T_end if they stay monotonic throughout.
+     */
+    double monotonic_limit(const std::function<double(double)>& e_of_T, const std::function<double(double)>& p_of_T,
+                           const double& T_start, const double& T_end, const int& n_steps) const;
+
+    /**
+     * @brief Inverts a monotonically increasing e(T) on [T_lo, T_hi]. Energies outside [e(T_lo), e(T_hi)] clamp to
+     * the nearer end, setting clamped to true.
+     */
+    double invert_energy(const std::function<double(double)>& e_of_T, const double& e, const double& T_lo,
+                         const double& T_hi, double tol, boost::uintmax_t max_iter, bool& clamped) const;
+
     /** @brief Get the Hubble rate for the given true vacuum fraction and energy densities */
     const double get_hubble_rate(const double& true_vacuum_fraction, const double& e_false, const double& e_true) const;
 
@@ -378,7 +403,8 @@ private:
     /** @brief Check if the lower bound is valid for the target function */
     const bool valid_lower_bound(std::function<double(double)> target_function, double tol = 1e-8)
     {
-        return target_function(t_min) < tol;
+        double t_check = inverse_transition ? t_max : t_min;
+        return target_function(t_check) < tol;
     }
 
     /** @brief Find the temperature that satisfies the target function */

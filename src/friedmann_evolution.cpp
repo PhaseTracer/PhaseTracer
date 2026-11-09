@@ -57,8 +57,8 @@ namespace PhaseTracer {
             throw std::runtime_error("Friedmann solution has insufficient data points.");
         }
 
-        t_min = system.T_f.back();
-        t_max = system.T_f.front();
+        t_min = !inverse_transition ? system.T_f.back() : system.T_f.front();
+        t_max = !inverse_transition ? system.T_f.front() : system.T_f.back();
         LOG(debug) << "Updated t_min to " << t_min << " and t_max to " << t_max << " after Friedmann evolution.";
         
         const double I3_min = system.I_3.back();
@@ -312,11 +312,13 @@ namespace PhaseTracer {
 
         require_solved("get_transition_milestone");
 
+        double t_limit = inverse_transition ? t_min : t_max;
+
         const auto valid = valid_lower_bound(target_function);
         if(valid)
         {
             double t = find_temperature(target_function);
-            if (t_max - t < 1e-8)
+            if (abs(t_limit - t) < 1e-8)
             {
                 output.status = MilestoneStatus::FAST;
                 output.temperature = t;
@@ -567,45 +569,62 @@ namespace PhaseTracer {
         return distribution_out;
     }
 
-    void 
+    double
+    FriedmannEvolution::monotonic_limit(const std::function<double(double)>& e_of_T, const std::function<double(double)>& p_of_T,
+                                        const double& T_start, const double& T_end, const int& n_steps) const
+    {
+        const double monotonicity_tol = 10.0 * temperature_abs_tol;
+        const double dT = (T_end - T_start) / n_steps;
+        const double sign = (dT > 0.0) ? 1.0 : -1.0;   // e(T) and p(T) must change with this sign along the scan
+
+        double e_prev = e_of_T(T_start);
+        double p_prev = p_of_T(T_start);
+
+        for (int i = 1; i <= n_steps; ++i)
+        {
+            // clamp, as rounding can put the last point just beyond T_end
+            const double T = (i == n_steps) ? T_end : T_start + i * dT;
+            const double e = e_of_T(T);
+            const double p = p_of_T(T);
+
+            if (sign * (e - e_prev) < -monotonicity_tol || sign * (p - p_prev) < -monotonicity_tol)
+            {
+                return T - dT;
+            }
+            e_prev = e;
+            p_prev = p;
+        }
+        return T_end;
+    }
+
+    void
     FriedmannEvolution::refine_temperature_bounds()
     {
         const int N = 1000;
-        const double dT = (t_max - t_min) / (N - 1);
-        const double monotonicity_tol = 10.0 * temperature_abs_tol;
 
-        double e_false_prev = eos.get_energy_plus(t_max);
-        double e_true_prev  = eos.get_energy_minus(t_max);
-        double p_false_prev = eos.get_pressure_plus(t_max);
-        double p_true_prev  = eos.get_pressure_minus(t_max);
-
-        for(int i = 1; i < N; ++i)
+        // False phase: scan the decay-rate range down from t_max, raising t_min to where e(T) and p(T) stop decreasing
+        auto e_false = [this](double T) { return eos.get_energy_plus(T); };
+        auto p_false = [this](double T) { return eos.get_pressure_plus(T); };
+        const double t_min_refined = monotonic_limit(e_false, p_false, t_max, t_min, N - 1);
+        if (t_min_refined != t_min)
         {
-            const double T = t_max - i * dT;
-
-            const double e_false = eos.get_energy_plus(T);
-            const double e_true  = eos.get_energy_minus(T);
-            const double p_false = eos.get_pressure_plus(T);
-            const double p_true  = eos.get_pressure_minus(T);
-
-            const bool monotonic_decreasing_broken =
-                e_false > e_false_prev + monotonicity_tol ||
-                e_true  > e_true_prev  + monotonicity_tol ||
-                p_false > p_false_prev + monotonicity_tol ||
-                p_true  > p_true_prev  + monotonicity_tol;
-
-            if(monotonic_decreasing_broken)
-            {
-                t_min = T + dT;
-                LOG(debug) << "Refining temperature bounds: setting t_min to " << t_min << " GeV to keep e(T) and p(T) monotonically decreasing";
-                break;
-            }
-
-            e_false_prev = e_false;
-            e_true_prev  = e_true;
-            p_false_prev = p_false;
-            p_true_prev  = p_true;
+            t_min = t_min_refined;
+            LOG(debug) << "Refining temperature bounds: setting t_min to " << t_min << " to keep the false phase e(T) and p(T) monotonic";
         }
+
+        // True phase: start from its full EoS range and trim both ends to the monotonic region around Tc.
+        // T_true is not tied to the decay-rate range, only to the range over which e_minus(T) can be inverted.
+        auto e_true = [this](double T) { return eos.get_energy_minus(T); };
+        auto p_true = [this](double T) { return eos.get_pressure_minus(T); };
+        const double t_lo = eos.get_t_min_true();
+        const double t_hi = eos.get_t_max_true();
+        const double T_c = std::clamp(inverse_transition ? t_min : t_max, t_lo, t_hi);
+        const int N_lo = std::max(1, static_cast<int>(std::ceil((N - 1) * (T_c - t_lo) / (t_hi - t_lo))));
+        const int N_hi = std::max(1, static_cast<int>(std::ceil((N - 1) * (t_hi - T_c) / (t_hi - t_lo))));
+        t_min_true = (T_c > t_lo) ? monotonic_limit(e_true, p_true, T_c, t_lo, N_lo) : t_lo;
+        t_max_true = (T_c < t_hi) ? monotonic_limit(e_true, p_true, T_c, t_hi, N_hi) : t_hi;
+        LOG(debug) << "True phase temperature bracket [" << t_min_true << ", " << t_max_true
+                   << "] (EoS range [" << t_lo << ", " << t_hi << "])";
     }
 
     const double
@@ -630,81 +649,59 @@ namespace PhaseTracer {
         return - 4.0 * M_PI * vw*vw*vw / 3.0 * pf * I3_dot;
     }
 
-    double 
-    FriedmannEvolution::match_T_true(const double& e_true, double tol, boost::uintmax_t max_iter)
+    double
+    FriedmannEvolution::invert_energy(const std::function<double(double)>& e_of_T, const double& e, const double& T_lo,
+                                      const double& T_hi, double tol, boost::uintmax_t max_iter, bool& clamped) const
     {
-        std::pair<double, double> bracket = {t_min, t_max};
-
-        const double e_true_max = eos.get_energy_minus(t_max);
-        if (e_true > e_true_max)
-        {
-            return t_max;
-        }
-
-        auto target_function = [this, e_true](double T_true)
-        {
-            double e_true_eos = eos.get_energy_minus(T_true);
-            return e_true_eos - e_true;
-        };
-
-        double f_low = target_function(bracket.first);
-        double f_high = target_function(bracket.second);
-        if (f_low * f_high > 0.0)        
-        {
-            return t_max;
-        }
+        // e(T) increases monotonically on [T_lo, T_hi] (see refine_temperature_bounds), so energies outside
+        // [e(T_lo), e(T_hi)] clamp to the nearer end and anything inside has a bracketed root.
+        clamped = false;
+        if (e <= e_of_T(T_lo)) { clamped = e < e_of_T(T_lo); return T_lo; }
+        if (e >= e_of_T(T_hi)) { clamped = e > e_of_T(T_hi); return T_hi; }
 
         auto root_pair = boost::math::tools::toms748_solve(
-            target_function,
-            bracket.first, bracket.second,
+            [&](double T) { return e_of_T(T) - e; },
+            T_lo, T_hi,
             [=](double l, double u){ return std::abs(u - l) < tol; },
             max_iter
         );
-
-        double root = (root_pair.first + root_pair.second) / 2.0;
-        return root;
+        return (root_pair.first + root_pair.second) / 2.0;
     }
 
-    double 
+    double
+    FriedmannEvolution::match_T_true(const double& e_true, double tol, boost::uintmax_t max_iter)
+    {
+        bool clamped;
+        const double T_true = invert_energy([this](double T) { return eos.get_energy_minus(T); },
+                                            e_true, t_min_true, t_max_true, tol, max_iter, clamped);
+        if (clamped && !true_temperature_clamped)
+        {
+            true_temperature_clamped = true;
+            LOG(debug) << "True vacuum energy " << e_true << " lies outside the true phase bracket ["
+                       << t_min_true << ", " << t_max_true << "]; clamping T_true to " << T_true
+                       << " (logged once per solve).";
+        }
+        return T_true;
+    }
+
+    double
     FriedmannEvolution::match_T_false(const double& e_false, double tol, boost::uintmax_t max_iter)
     {
-        std::pair<double, double> bracket = {t_min, t_max};
-
-        const double e_false_min = eos.get_energy_plus(t_min);
-        if (e_false < e_false_min)
-        {
-            return t_min;
-        }
-
-        auto target_function = [this, e_false](double T_false)
-        {
-            double e_false_eos = eos.get_energy_plus(T_false);
-            return e_false_eos - e_false;
-        };
-
-        double f_low = target_function(bracket.first);
-        double f_high = target_function(bracket.second);
-        if (f_low * f_high > 0.0)        
-        {
-            return t_max;
-        }
-
-        auto root_pair = boost::math::tools::toms748_solve(
-            target_function,
-            bracket.first, bracket.second,
-            [=](double l, double u){ return std::abs(u - l) < tol; },
-            max_iter
-        );
-
-        double root = (root_pair.first + root_pair.second) / 2.0;
-        return root;
+        bool clamped;
+        return invert_energy([this](double T) { return eos.get_energy_plus(T); },
+                             e_false, t_min, t_max, tol, max_iter, clamped);
     }
 
     void
     FriedmannEvolution::evolve_friedmann()
     {
+        if(inverse_transition) { LOG(debug) << "Solving FJMAK for inverse transition."; }
+        const double H_sign = inverse_transition ? -1.0 : 1.0;
+
+        // Only the false phase is bounded by the decay-rate range [t_min, t_max]; T_true has its own bracket
         const double e_false_min = eos.get_energy_plus(t_min);
-        const double e_true_min = eos.get_energy_minus(t_min);
+        const double e_false_max = eos.get_energy_plus(t_max);
+        true_temperature_clamped = false;
 
         namespace odeint = boost::numeric::odeint;
         using state_type = std::array<double, 10>;
@@ -741,11 +738,13 @@ namespace PhaseTracer {
             const double hubble = get_hubble_rate(true_vacuum_fraction, e_false, e_true);
             const double gamma = decay_rate.get_gamma(T_false);
 
+            const double H_signed = H_sign * hubble;
+
             const double time = std::exp(tau);
             const double time_H = time * H_ref;         // dimensionless time
-            const double hubble_ratio = hubble / H_ref;
+            const double hubble_ratio = H_signed / H_ref;
 
-            dstate[2] = time * a * hubble;
+            dstate[2] = time * a * H_signed;
 
             dstate[3] = time_H * (gamma / H_ref4 - 3.0 * hubble_ratio * I_0); // d(I_0/H_ref^3)/d(ln t)
             dstate[4] = time_H * (      I_0      - 2.0 * hubble_ratio * I_1); // d(I_1/H_ref^2)/d(ln t)
@@ -755,8 +754,8 @@ namespace PhaseTracer {
             const double deriv_true_vacuum_fraction = 4.0/3.0*M_PI*vw*vw*vw * false_vacuum_fraction * dstate[6];
             const double reheating = (true_vacuum_fraction < 1e-30) ? 0.0 : deriv_true_vacuum_fraction/true_vacuum_fraction * latent_heat;
 
-            dstate[0] = time * (- 3.0 * hubble * (e_false + p_false));           // d(e_false)/d(ln t)
-            dstate[1] = time * (- 3.0 * hubble * (e_true + p_true)) + reheating; // d(e_true)/d(ln t)
+            dstate[0] = time * (- 3.0 * H_signed * (e_false + p_false));           // d(e_false)/d(ln t)
+            dstate[1] = time * (- 3.0 * H_signed * (e_true + p_true)) + reheating; // d(e_true)/d(ln t)
 
             dstate[7] = time * (4.0/3.0 * M_PI * gamma * false_vacuum_fraction / (hubble*hubble*hubble));
             dstate[8] = time_H * (- 3.0 * hubble_ratio * number_density + gamma * false_vacuum_fraction / H_ref4); // d(n/H_ref^3)/d(ln t)
@@ -780,8 +779,11 @@ namespace PhaseTracer {
             const double T_false = match_T_false(e_false, root_tol);
             const double T_true  = match_T_true(e_true, root_tol);
 
-            // Stop if either temperature has reached (or gone below) t_min
-            if (T_false <= t_min || T_true <= t_min || e_false <= e_false_min || e_true <= e_true_min)
+            // Stop once the false phase leaves the decay-rate range
+            const bool false_phase_at_bound = inverse_transition
+                ? (T_false >= t_max || e_false >= e_false_max)
+                : (T_false <= t_min || e_false <= e_false_min);
+            if (false_phase_at_bound)
             {
                 throw TransitionCompleteException{};
             }
@@ -831,12 +833,13 @@ namespace PhaseTracer {
             
         };
 
-        state_type initial_state = {eos.get_energy_plus(t_max), eos.get_energy_plus(t_max), 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-
-        // set initial time to be just below critical temp.
+        // set initial time to be just below critical temp
         LOG(debug) << "Friedmann evolution temperature bounds: t_min = " << t_min << ", t_max = " << t_max;
         double d_temp = initial_temperature_offset*(t_max - t_min);
-        double T_initial = t_max - d_temp;
+        double T_initial = inverse_transition ? t_min + d_temp : t_max - d_temp;
+
+        const double e_initial = inverse_transition ? eos.get_energy_plus(T_initial) : eos.get_energy_plus(t_max);
+        state_type initial_state = {e_initial, e_initial, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         double initial_time = std::log(0 - d_temp*get_time_temperature_false(T_initial));
 
         // estimate final time to be at t_min, but add a buffer to ensure we capture the full transition

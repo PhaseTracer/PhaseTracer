@@ -54,7 +54,14 @@ public:
     FalseVacuumDecayRate& operator=(FalseVacuumDecayRate&&) = default;
     
     FalseVacuumDecayRate(const Transition& t_in, const ActionCalculator& ac_in)
-    : ac(ac_in), t(t_in), t_min(t_in.false_phase.T.front()), t_max(t_in.TC) {}
+    : ac(ac_in), t(t_in), inverse(t_in.inverse) 
+    {
+        if(!inverse) {t_min = t_in.false_phase.T.front(); t_max = t_in.TC;}
+        else {t_min = t_in.TC; t_max = 0.995 * t_in.false_phase.T.back();}
+    }
+
+    /** Whether the passed transition is an inverse transition or not. */
+    bool inverse;
 
     /**
      * @brief Solves the bounce action over [t_min, t_max] and fits the log(action), log(prefactor) and log(gamma) splines.
@@ -167,14 +174,27 @@ private:
         double log_gamma_min) const;
 
     /**
-     * Fits S/T = a/x^2 + b/x + c + d x, with x = T_c - T, through the three
-     * highest-temperature points, matching d(S/T)/dT to log_action_spline at
-     * the lowest of them. Sets use_laurent and t_join on success.
+     * Fits S/T = a/x^2 + b/x + c + d x, with x = |T_c - T|, through the three
+     * points nearest T_c (highest temperatures, or lowest for an inverse transition),
+     * matching d(S/T)/dT to log_action_spline at the one furthest from T_c.
+     * Sets use_laurent and t_join on success.
      */
     bool fit_laurent_tail(const std::vector<double>& temps, const std::vector<double>& log_actions);
 
     /** Evaluates the Laurent tail S/T and its first two temperature derivatives (of S/T) */
     void laurent_eval(double temperature, double& s, double& ds, double& d2s) const;
+
+    /** Temperature at which the action diverges: t_max (= Tc) normally, t_min (= Tc) for an inverse transition */
+    double laurent_tc() const { return inverse ? t_min : t_max; }
+
+    /** Sign such that x = sign * (Tc - T) > 0 on the side of Tc where the action is computed */
+    double laurent_sign() const { return inverse ? -1. : 1.; }
+
+    /** Whether T lies between the join point and Tc, where the Laurent tail replaces the spline */
+    bool in_laurent_tail(double temperature) const
+    {
+        return use_laurent && (inverse ? temperature < t_join : temperature > t_join);
+    }
 
     /** Throws std::logic_error if calculate() has not been called */
     void require_calculated(const char* caller) const;
@@ -191,7 +211,7 @@ private:
     /** Floor on log(gamma), below which the decay rate is treated as zero */
     static constexpr double log_gamma_min = -700;
 
-    /** Laurent tail coefficients (a, b, c, d) and the temperature above which it replaces the spline */
+    /** Laurent tail coefficients (a, b, c, d) and the join temperature beyond which (towards Tc) it replaces the spline */
     std::array<double, 4> laurent_coeffs{};
     double t_join = 0.0;
     bool use_laurent = false;
