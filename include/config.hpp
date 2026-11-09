@@ -160,7 +160,7 @@ struct ThermoFinderConfig
     PrintSettings nucleation_print_setting = PrintSettings::STANDARD;
     PrintSettings completion_print_setting = PrintSettings::MINIMAL;
 
-    bool update_percolation_temperature = false;
+    bool update_percolation_temperature = true;
     bool compute_profiles = false;
     double n_temp_profiles = 250;
     double vw = 1/sqrt(3.0);
