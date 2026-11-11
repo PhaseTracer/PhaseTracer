@@ -108,14 +108,12 @@ struct PhaseFinderConfig
 struct TransitionFinderConfig
 {
     int n_ew_scalars = -1;
-    bool assume_only_one_transition = true;
+    bool assume_only_one_transition = false;
     size_t n_TC_scan = 200;
     double TC_tol_rel = 1.e-4;
     boost::uintmax_t max_iter = 100;
     double change_rel_tol = 1.e-3;
     double change_abs_tol = 1.e-3;
-    double Tnuc_step = 1.;
-    double Tnuc_tol_rel = 1.e-3;
     bool check_subcritical_transitions = false;
 };
 

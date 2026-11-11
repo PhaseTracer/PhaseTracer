@@ -68,9 +68,6 @@ void bind_results(py::module_ &m) {
       .def_readonly("delta_potential", &PhaseTracer::Transition::delta_potential)
       .def_readonly("key", &PhaseTracer::Transition::key)
       .def_readonly("id", &PhaseTracer::Transition::id)
-      .def_readonly("TN", &PhaseTracer::Transition::TN)
-      .def_readonly("true_vacuum_TN", &PhaseTracer::Transition::true_vacuum_TN)
-      .def_readonly("false_vacuum_TN", &PhaseTracer::Transition::false_vacuum_TN)
       .def_readonly("subcritical", &PhaseTracer::Transition::subcritical)
       .def("__repr__", &repr_from_stream<PhaseTracer::Transition>);
 

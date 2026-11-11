@@ -122,13 +122,6 @@ int main( int argc, char* argv[]) {
     return 0;
   }
 
-  if ( isnan(t[0].TN) ){
-    std::vector<double> out = {-3, t[0].TC, t[0].TN, 0, 0, 0, 0, };
-    output_file << toString(in, out) << std::endl;
-    output_file.close();
-    return 0;
-  }
-
   // Make GravWave Object
   // PhaseTracer::GravWaveCalculator gc(tf);
   // gc.set_min_frequency(1e-4);

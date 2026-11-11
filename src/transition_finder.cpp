@@ -93,102 +93,7 @@ std::vector<Transition> TransitionFinder::find_transition(const Phase &phase1, c
 
   std::vector<Transition> unique_transitions = symmetric_partners(phase1, phase2, TC, currentID);
 
-  if (calculate_action) {
-
-    size_t i_selected = 0;
-    if (unique_transitions.size() > 1) {
-      double min_action = std::numeric_limits<double>::max();
-      for (size_t i_unique = 0; i_unique < unique_transitions.size(); i_unique++) {
-
-        double Ttry = T1 + 0.9 * (TC - T1);
-        double try_action = get_action(phase1, phase2, Ttry, i_unique);
-        LOG(debug) << "Action at " << Ttry << " for transtion " << i_unique << " is " << try_action;
-        if (try_action < min_action) {
-          min_action = try_action;
-          i_selected = i_unique;
-        }
-      }
-      if (std::isfinite(min_action)) {
-        LOG(debug) << "Select the symmetric partner " << i_selected << ".";
-      } else {
-        LOG(debug) << "Cannot select the symmetric partner. min action = " << min_action;
-        throw std::runtime_error("Non-finite action when selecting the symmetric partner");
-      }
-    }
-
-    double TN = get_Tnuc(phase1, phase2, i_selected, TC, T1);
-    if (!std::isnan(TN)) {
-      const auto vacua = get_vacua_at_T(phase1, phase2, TN, i_selected);
-      unique_transitions[i_selected].set_nucleation(TN, vacua[0], vacua[1]);
-    }
-    return {unique_transitions[i_selected]};
-  } else {
-    return unique_transitions;
-  }
-}
-
-double TransitionFinder::get_Tnuc(const Phase &phase1, const Phase &phase2, size_t i_unique, double T_begin, double T_end) const {
-
-  if (T_begin < T_end) {
-    LOG(trace) << "T_begin < T_end, so swap the values";
-    std::swap(T_begin, T_end);
-  }
-
-  LOG(debug) << "Find nucleation temperature between " << phase1.key << " and " << phase2.key << " in [" << T_begin << ", " << T_end << "]";
-
-  const auto nucleation_criteria = [this, phase1, phase2, i_unique](double Ttry) {
-    return this->get_action(phase1, phase2, Ttry, i_unique) / Ttry - 140.;
-  };
-
-  // check criteria at start
-
-  double nc = nucleation_criteria(T_begin);
-
-  while (std::isnan(nc)) {
-    LOG(debug) << "action was nan - stepping down in temperature";
-    T_begin -= Tnuc_step;
-    if (T_begin < T_end) {
-      LOG(fatal) << "could not find nucleation temperature";
-      return std::numeric_limits<double>::quiet_NaN();
-    }
-    nc = nucleation_criteria(T_begin);
-  }
-
-  if (nc < 0) {
-    LOG(debug) << "The tunneling possibility at T_begin satisfies the nucleation condition";
-    return T_begin;
-  }
-
-  // check criteria at end
-
-  nc = nucleation_criteria(T_end);
-
-  if (nc > 0 || std::isnan(nc)) {
-    LOG(debug) << "action was nan or no nucleation at end - stepping down in temperature";
-    double T_end_ = T_end;
-    while (true) {
-      T_end = T_begin - Tnuc_step;
-      if (T_end < T_end_) {
-        LOG(fatal) << "could not find nucleation temperature";
-        return std::numeric_limits<double>::quiet_NaN();
-      }
-      if (nucleation_criteria(T_end) < 0) {
-        break;
-      }
-      T_begin = T_end;
-    }
-  }
-
-  // bisect for nucleation temperature
-
-  const double root_bits = 1. - std::log2(Tnuc_tol_rel);
-  boost::math::tools::eps_tolerance<double> stop(root_bits);
-  boost::uintmax_t non_const_max_iter = max_iter;
-  const auto result = boost::math::tools::toms748_solve(nucleation_criteria, T_end, T_begin, stop, non_const_max_iter);
-  const double Tnuc = (result.first + result.second) * 0.5;
-  LOG(debug) << "Found nucleation temperature = " << Tnuc;
-
-  return Tnuc;
+  return unique_transitions;
 }
 
 namespace {
@@ -278,45 +183,13 @@ std::vector<double> TransitionFinder::find_critical_temperatures(const Phase &ph
 std::vector<Transition> TransitionFinder::make_transition(const Phase &tv, const Phase &fv, double TC, double T_low, bool inverse,
                                                           size_t currentID) const {
   std::vector<Transition> unique_transitions = symmetric_partners(tv, fv, TC, currentID);
+
   for (auto &t : unique_transitions) {
     t.inverse = inverse;
     t.set_window(T_low, TC);
   }
 
-  if (!calculate_action) {
-    return unique_transitions;
-  }
-
-  size_t i_selected = 0;
-  if (unique_transitions.size() > 1) {
-    // Compare actions just inside the metastability window
-    const double Ttry = T_low + 0.9 * (TC - T_low);
-    double min_action = std::numeric_limits<double>::max();
-    for (size_t i_unique = 0; i_unique < unique_transitions.size(); i_unique++) {
-      const double try_action = get_action(tv, fv, Ttry, i_unique);
-      LOG(debug) << "Action at " << Ttry << " for transtion " << i_unique << " is " << try_action;
-      if (try_action < min_action) {
-        min_action = try_action;
-        i_selected = i_unique;
-      }
-    }
-    if (std::isfinite(min_action)) {
-      LOG(debug) << "Select the symmetric partner " << i_selected << ".";
-    } else {
-      LOG(debug) << "Cannot select the symmetric partner. min action = " << min_action;
-      throw std::runtime_error("Non-finite action when selecting the symmetric partner");
-    }
-  }
-
-  Transition selected = unique_transitions[i_selected];
-  selected.id = currentID;
-
-  const double TN = get_Tnuc(tv, fv, i_selected, TC, T_low);
-  if (!std::isnan(TN)) {
-    const auto vacua = get_vacua_at_T(tv, fv, TN, i_selected);
-    selected.set_nucleation(TN, vacua[0], vacua[1]);
-  }
-  return {selected};
+  return unique_transitions;
 }
 
 std::vector<Transition> TransitionFinder::find_multiple_transitions(const Phase &phase1, const Phase &phase2, double T1, double T2, size_t currentID) const {
@@ -365,54 +238,30 @@ std::vector<Eigen::VectorXd> TransitionFinder::get_vacua_at_T(const Phase &phase
   return {phase2_at_T.x, true_vacua_at_T[i_unique]};
 }
 
-double TransitionFinder::get_action(const Eigen::VectorXd &vacuum_1, const Eigen::VectorXd &vacuum_2, double T) const {
-  return ac.get_action(vacuum_1, vacuum_2, T);
-}
+// is this still needed?
+// double TransitionFinder::get_action(const Eigen::VectorXd &vacuum_1, const Eigen::VectorXd &vacuum_2, double T) const {
+//   return ac.get_action(vacuum_1, vacuum_2, T);
+// }
 
-double TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, double T, size_t i_unique) const {
-  const auto vacua = get_vacua_at_T(phase1, phase2, T, i_unique);
-  return ac.get_action(vacua[0], vacua[1], T);
-}
+// double TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, double T, size_t i_unique) const {
+//   const auto vacua = get_vacua_at_T(phase1, phase2, T, i_unique);
+//   return ac.get_action(vacua[0], vacua[1], T);
+// }
 
-std::vector<double> TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, size_t i_unique) const {
-  std::vector<double> action_list;
-  for (const auto Ti : T_list) {
-    double action;
-    try {
-      action = get_action(phase1, phase2, Ti, i_unique);
-    } catch (char *str) {
-      LOG(warning) << str << std::endl;
-      action = std::numeric_limits<double>::max();
-    }
-    action_list.push_back(action);
-  }
-  return action_list;
-}
-
-void TransitionFinder::write_action_to_text(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, const std::string &filename, size_t i_unique) const {
-  std::vector<double> action_list = get_action(phase1, phase2, T_list, i_unique);
-  std::ofstream outFile(filename);
-  for (size_t i = 0; i < T_list.size(); ++i) {
-    outFile << T_list[i] << " " << action_list[i] << std::endl;
-  }
-  outFile.close();
-}
-
-void TransitionFinder::write_action_to_text(const Transition &tran, double T_min, double T_max, size_t n_step, const std::string &filename, size_t i_unique) const {
-  std::vector<double> T_list;
-  for (double Ti = T_min; Ti <= T_max; Ti += (T_max - T_min) / n_step) {
-    T_list.push_back(Ti);
-  }
-  auto phase1 = tran.true_phase;
-  auto phase2 = tran.false_phase;
-  write_action_to_text(phase1, phase2, T_list, filename, i_unique);
-}
-
-void TransitionFinder::write_action_to_text(const Transition &tran, const std::string &filename, size_t n_step, size_t i_unique) const {
-  double T_min = std::max(tran.true_phase.T[0], tran.false_phase.T[0]);
-  double T_max = tran.TC;
-  write_action_to_text(tran, T_min, T_max, n_step, filename, i_unique);
-}
+// std::vector<double> TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, size_t i_unique) const {
+//   std::vector<double> action_list;
+//   for (const auto Ti : T_list) {
+//     double action;
+//     try {
+//       action = get_action(phase1, phase2, Ti, i_unique);
+//     } catch (char *str) {
+//       LOG(warning) << str << std::endl;
+//       action = std::numeric_limits<double>::max();
+//     }
+//     action_list.push_back(action);
+//   }
+//   return action_list;
+// }
 
 double TransitionFinder::gamma(const Eigen::VectorXd &true_vacuum, const Eigen::VectorXd &false_vacuum, const double TC) const {
   const int b = true_vacuum.size() + 1;

@@ -84,8 +84,6 @@ void apply(const TransitionFinderConfig& c, TransitionFinder& tf)
     tf.set_max_iter(c.max_iter);
     tf.set_change_rel_tol(c.change_rel_tol);
     tf.set_change_abs_tol(c.change_abs_tol);
-    tf.set_Tnuc_step(c.Tnuc_step);
-    tf.set_Tnuc_tol_rel(c.Tnuc_tol_rel);
     tf.set_check_subcritical_transitions(c.check_subcritical_transitions);
 }
 
@@ -385,8 +383,6 @@ std::ostream& operator<<(std::ostream& o, const TransitionFinderConfig& c)
     PT_CONFIG_PRINT(max_iter);
     PT_CONFIG_PRINT(change_rel_tol);
     PT_CONFIG_PRINT(change_abs_tol);
-    PT_CONFIG_PRINT(Tnuc_step);
-    PT_CONFIG_PRINT(Tnuc_tol_rel);
     PT_CONFIG_PRINT(check_subcritical_transitions);
     return o;
 }

@@ -194,7 +194,7 @@ public:
 	/* Backwards compatible version, will do nothing but throw an error. */
 	explicit GravWaveCalculator(const TransitionFinder &tf_) : tf(tf_) {
 		LOG(fatal) << "GravWaveCalculator constructed with TransitionFinder. "
-		<< "This is no longer supported in PhaseTracer3. Please use the grav wave calculator class.";
+		<< "This is no longer supported in PhaseTracer v3. Please use the grav wave calculator class.";
 		throw std::runtime_error("GravWaveCalculator constructed with TransitionFinder.");
 	}
 

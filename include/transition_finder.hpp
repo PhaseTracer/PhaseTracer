@@ -55,14 +55,9 @@ struct Transition {
   Phase false_phase;
   Eigen::VectorXd true_vacuum;
   Eigen::VectorXd false_vacuum;
-  /**
-    Whether this is an inverse transition
-  */
+
   bool inverse = false;
-  /**
-    Temperature window for which the false phase is metastable
-    Only set when assume_only_one_transition = true
-  */
+
   double T_window_low = std::numeric_limits<double>::quiet_NaN();
   double T_window_high = std::numeric_limits<double>::quiet_NaN();
   double gamma;
@@ -70,10 +65,6 @@ struct Transition {
   double delta_potential;
   size_t key;
   size_t id;
-
-  double TN;
-  Eigen::VectorXd true_vacuum_TN;
-  Eigen::VectorXd false_vacuum_TN;
 
   bool subcritical = false;
 
@@ -113,13 +104,6 @@ struct Transition {
   /** Whether the metastability window has been set */
   bool has_window() const { return std::isfinite(T_window_low) && std::isfinite(T_window_high); }
 
-  void set_nucleation(double T, Eigen::VectorXd true_vacuum, Eigen::VectorXd false_vacuum) {
-    calculate_action = true;
-    TN = T;
-    true_vacuum_TN = true_vacuum;
-    false_vacuum_TN = false_vacuum;
-  }
-
   /** Pretty-printer for single transition */
   friend std::ostream &operator<<(std::ostream &o, const Transition &a) {
     if (a.message == SUCCESS) {
@@ -142,14 +126,6 @@ struct Transition {
           << PhaseTracer::scale.name() << std::endl;
       }
 
-      if (a.calculate_action) {
-        o << "TN = " << a.TN << std::endl
-          << "false vacuum (TN) = " << a.true_vacuum_TN << std::endl
-          << "true vacuum (TN) = " << a.false_vacuum_TN << std::endl;
-      } else {
-        o << "did not calculate action or check nucleation" << std::endl;
-      }
-
       o << "transition was "
         << (a.subcritical ? "subcritical" : "not subcritical") << std::endl;
 
@@ -158,19 +134,19 @@ struct Transition {
     }
     return o;
   }
-
-private:
-  bool calculate_action = false;
 };
 
 class TransitionFinder {
 public:
-  explicit TransitionFinder(PhaseFinder &pf_) : pf(pf_), ac(pf_) {
-    calculate_action = false;
+  explicit TransitionFinder(PhaseFinder &pf_) : pf(pf_) { }
+
+  /* Backwards compatible version, will do nothing but throw an error. */
+  explicit TransitionFinder(PhaseFinder &pf_, ActionCalculator ac_) : pf(pf_) {
+    LOG(fatal) << "TransitionFinder constructed with ActionCalculator. "
+		<< "This is no longer supported in PhaseTracer v3. Please use the grav wave calculator class.";
+		throw std::runtime_error("TransitionFinder constructed with ActionCalculator.");
   }
-  explicit TransitionFinder(PhaseFinder &pf_, ActionCalculator ac_) : pf(pf_), ac(ac_) {
-    calculate_action = true;
-  }
+
   virtual ~TransitionFinder() = default;
 
   /** Find all transitions between all phases */
@@ -197,14 +173,6 @@ public:
 
   std::vector<double> get_action(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, size_t i_unique = 0) const;
 
-  void write_action_to_text(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, const std::string &filename, size_t i_unique = 0) const;
-
-  void write_action_to_text(const Transition &tran, double T_min, double T_max, size_t n_step, const std::string &filename, size_t i_unique = 0) const;
-
-  void write_action_to_text(const Transition &tran, const std::string &filename, size_t n_step = 50, size_t i_unique = 0) const;
-
-  double get_Tnuc(const Phase &phase1, const Phase &phase2, size_t i_unique, double T_begin, double T_end) const;
-
   /** Retrieve all transition paths */
   std::vector<TransitionGraph::Path> get_transition_paths() const { return transition_paths; }
 
@@ -218,7 +186,6 @@ public:
   PhaseFinder &pf;
 
 private:
-  ActionCalculator ac;
 
   /** Whether already calculated all transitions */
   bool calculated_transitions = false;
@@ -268,7 +235,7 @@ private:
   /**
     Assume at most one critical temperature between two phases.
   */
-  PROPERTY(bool, assume_only_one_transition, true)
+  PROPERTY(bool, assume_only_one_transition, false)
   /** Minimum number of intervals used to scan for critical temperatures when assume_only_one_transition is false */
   PROPERTY(size_t, n_TC_scan, 200)
   /** Relative precision in critical temperature */
@@ -279,11 +246,6 @@ private:
   PROPERTY(double, change_rel_tol, 1.e-3)
   /** Absolute tolerance for judging whether a field is changed during a transition */
   PROPERTY(double, change_abs_tol, 1.e-3)
-  PROPERTY(double, Tnuc_step, 1.)
-  /** Relative precision in nucleation temperature */
-  PROPERTY(double, Tnuc_tol_rel, 1.e-3)
-
-  PROPERTY(bool, calculate_action, false)
 
   /**
    * Whether we should check for subcritical transitions, i.e. transitions between phases when one phase is strictly of

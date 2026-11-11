@@ -70,14 +70,12 @@ TEST_CASE("Config defaults match class defaults", "[Config]") {
   SECTION("TransitionFinder") {
     const auto& c = config.transition_finder;
     CHECK_DEFAULT(tf, c, n_ew_scalars);
-    CHECK_DEFAULT(tf, c, separation);
     CHECK_DEFAULT(tf, c, assume_only_one_transition);
+    CHECK_DEFAULT(tf, c, n_TC_scan);
     CHECK_DEFAULT(tf, c, TC_tol_rel);
     CHECK_DEFAULT(tf, c, max_iter);
     CHECK_DEFAULT(tf, c, change_rel_tol);
     CHECK_DEFAULT(tf, c, change_abs_tol);
-    CHECK_DEFAULT(tf, c, Tnuc_step);
-    CHECK_DEFAULT(tf, c, Tnuc_tol_rel);
     CHECK_DEFAULT(tf, c, check_subcritical_transitions);
   }
 
