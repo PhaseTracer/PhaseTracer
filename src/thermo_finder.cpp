@@ -116,7 +116,10 @@ namespace PhaseTracer {
         }
 
         calculated_thermal_parameters = true;
-        auto transitions = tf->get_transitions();
+        const auto& all_transitions = tf->get_transitions();
+
+        std::vector<Transition> transitions;
+        std::copy_if(all_transitions.begin(), all_transitions.end(), std::back_inserter(transitions), [](const Transition& t) { return t.key == 0; });
 
         auto valid_transitions = transition_filter ? transition_filter(transitions) : default_transition_filter(transitions);
 
@@ -612,7 +615,31 @@ namespace PhaseTracer {
 
         for (const auto &tps : a.thermal_parameters) 
         {
-            o << tps << "\n\n";
+            if(a.get_default_print_style() != PhaseTracer::PrintSettings::LEGACY)
+            {
+                o << tps << "\n\n";
+            } else {
+                o << "=== transition @ TC = " << tps.TC << " ===" << "\n";
+                o << "TB = " << ((tps.onset.status==PhaseTracer::MilestoneStatus::YES) ? std::to_string(tps.onset.temperature) + " " + scale.name() : "Not Reached") << "\n";
+                o << "TN = " << ((tps.nucleation.status==PhaseTracer::MilestoneStatus::YES) ? std::to_string(tps.nucleation.temperature) + " " + scale.name() : "Not Reached") << "\n";
+                o << "TP = " << ((tps.percolation.status==PhaseTracer::MilestoneStatus::YES) ? std::to_string(tps.percolation.temperature) + " " + scale.name() : "Not Reached") << "\n";
+                o << "Treh = " << ((tps.percolation.status==PhaseTracer::MilestoneStatus::YES) ? std::to_string(tps.percolation.reheating_temperature) + " " + scale.name() : "Not Reached") << "\n";
+                o << "TF = " << ((tps.completion.status==PhaseTracer::MilestoneStatus::YES) ? std::to_string(tps.completion.temperature) + " " + scale.name() : "Not Reached") << "\n";
+                if(tps.percolation.status==PhaseTracer::MilestoneStatus::YES)
+                {
+                    auto perc = tps.percolation;
+                    o << "alpha = " << perc.alpha_bar << "\n";
+                    o << "vw = " << perc.vw << "\n";
+                    o << "cs (false vac) = " << perc.cs_plus << "\n";
+                    o << "cs (true vac) = " << perc.cs_minus << "\n";
+                    o << "g_eff = " << perc.g_eff << "\n";
+                    o << "h_eff = " << perc.h_eff << "\n";
+                    o << "betaH = " << perc.betaH_eff << "\n";
+                    o << "RsH = " << perc.Rs << "\n";
+                    o << "H = " << perc.H << "\n";
+                }
+                o << "\n";
+            }
         }
 
         return o;

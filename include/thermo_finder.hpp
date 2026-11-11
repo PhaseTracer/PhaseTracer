@@ -485,13 +485,16 @@ private :
     // ======================= Settings for ThermoFinder =======================
 
     /** @brief Print settings for the onset of the phase transition. */
+    PROPERTY(PrintSettings, default_print_style, PrintSettings::LEGACY);
+
+    /** @brief Print settings for the onset of the phase transition. */
     PROPERTY(PrintSettings, onset_print_setting, PrintSettings::MINIMAL);
 
     /** @brief Print settings for the percolation of the phase transition. */
     PROPERTY(PrintSettings, percolation_print_setting, PrintSettings::STANDARD);
 
     /** @brief Print settings for the nucleation of the phase transition. */
-    PROPERTY(PrintSettings, nucleation_print_setting, PrintSettings::STANDARD);
+    PROPERTY(PrintSettings, nucleation_print_setting, PrintSettings::MINIMAL);
 
     /** @brief Print settings for the completion of the phase transition. */
     PROPERTY(PrintSettings, completion_print_setting, PrintSettings::MINIMAL);

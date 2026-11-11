@@ -61,6 +61,7 @@ enum MilestoneType
  */
 enum PrintSettings
 {
+    LEGACY,
     MINIMAL,
     STANDARD,
     VERBOSE
