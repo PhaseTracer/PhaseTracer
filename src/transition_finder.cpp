@@ -15,7 +15,11 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // ====================================================================
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
+#include <stdexcept>
 
 #include "logger.hpp"
 #include "transition_finder.hpp"
@@ -187,16 +191,171 @@ double TransitionFinder::get_Tnuc(const Phase &phase1, const Phase &phase2, size
   return Tnuc;
 }
 
-std::vector<Transition> TransitionFinder::divide_and_find_transition(const Phase &phase1, const Phase &phase2, double T1, double T2, size_t currentID) const {
+namespace {
+/**
+  Potential along a traced phase without re-minimising
+*/
+double interpolated_potential_at_T(const EffectivePotential::Potential &model, const Phase &phase, double T) {
+  if (T <= phase.T.front()) {
+    return model.V(phase.X.front(), T);
+  }
+  if (T >= phase.T.back()) {
+    return model.V(phase.X.back(), T);
+  }
+  const size_t n = std::upper_bound(phase.T.begin(), phase.T.end(), T) - phase.T.begin();
+  const double w = (T - phase.T[n - 1]) / (phase.T[n] - phase.T[n - 1]);
+  const Eigen::VectorXd x = (1. - w) * phase.X[n - 1] + w * phase.X[n];
+  return model.V(x, T);
+}
+} // namespace
 
-  std::vector<Transition> roots;
-  for (double T = T1; T <= T2; T += separation) {
-    const auto bs = find_transition(phase1, phase2, T, std::min(T + separation, T2), currentID + roots.size());
-    for (const auto &b : bs) {
-      roots.push_back(b);
+std::vector<double> TransitionFinder::find_critical_temperatures(const Phase &phase1, const Phase &phase2, double T1, double T2) const {
+  if (!(T2 > T1)) {
+    return {};
+  }
+
+  std::vector<double> nodes = {T1, T2};
+  for (const Phase *phase : {&phase1, &phase2}) {
+    for (const double T : phase->T) {
+      if (T > T1 && T < T2) {
+        nodes.push_back(T);
+      }
     }
   }
+  std::sort(nodes.begin(), nodes.end());
+  nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+
+  const double max_gap = (T2 - T1) / static_cast<double>(std::max<size_t>(n_TC_scan, 1));
+  std::vector<double> grid = {nodes.front()};
+  for (size_t i = 1; i < nodes.size(); ++i) {
+    const double gap = nodes[i] - nodes[i - 1];
+    const int n_sub = std::max(1, static_cast<int>(std::ceil(gap / max_gap)));
+    for (int j = 1; j <= n_sub; ++j) {
+      grid.push_back(j == n_sub ? nodes[i] : nodes[i - 1] + gap * j / n_sub);
+    }
+  }
+
+  // Sign of V1 - V2 from the interpolated phases
+  const auto &model = pf.get_potential();
+  const auto negative = [&](double T) {
+    return interpolated_potential_at_T(model, phase1, T) - interpolated_potential_at_T(model, phase2, T) < 0.;
+  };
+
+  std::vector<double> roots;
+  bool neg_lo = negative(grid.front());
+  for (size_t i = 1; i < grid.size(); ++i) {
+    const bool neg_hi = negative(grid[i]);
+    if (neg_lo != neg_hi) {
+      const double a = grid[i - 1];
+      const double b = grid[i];
+      // Confirm the bracket with the polished potentials
+      const double fa = pf.delta_potential_at_T(phase1, phase2, a);
+      const double fb = pf.delta_potential_at_T(phase1, phase2, b);
+      if ((fa < 0.) != (fb < 0.)) {
+        try {
+          const double TC = find_critical_temperature(phase1, phase2, a, b);
+          if (roots.empty() || std::abs(roots.back() - TC) > TC_tol_rel * TC) {
+            roots.push_back(TC);
+          }
+        } catch (const std::exception &e) {
+          LOG(debug) << e.what() << " - could not refine critical temperature in [" << a << ", " << b << "]";
+        }
+      } else {
+        LOG(debug) << "Sign change of the interpolated potential difference in [" << a << ", " << b
+                   << "] not confirmed by the polished potentials - skipping";
+      }
+    }
+    neg_lo = neg_hi;
+  }
+
+  LOG(debug) << "Found " << roots.size() << " critical temperature(s) between phases "
+             << phase1.key << " and " << phase2.key << " in [" << T1 << ", " << T2 << "]";
+
+  std::sort(roots.begin(), roots.end(), std::greater<double>());
   return roots;
+}
+
+std::vector<Transition> TransitionFinder::make_transition(const Phase &tv, const Phase &fv, double TC, double T_low, bool inverse,
+                                                          size_t currentID) const {
+  std::vector<Transition> unique_transitions = symmetric_partners(tv, fv, TC, currentID);
+  for (auto &t : unique_transitions) {
+    t.inverse = inverse;
+    t.set_window(T_low, TC);
+  }
+
+  if (!calculate_action) {
+    return unique_transitions;
+  }
+
+  size_t i_selected = 0;
+  if (unique_transitions.size() > 1) {
+    // Compare actions just inside the metastability window
+    const double Ttry = T_low + 0.9 * (TC - T_low);
+    double min_action = std::numeric_limits<double>::max();
+    for (size_t i_unique = 0; i_unique < unique_transitions.size(); i_unique++) {
+      const double try_action = get_action(tv, fv, Ttry, i_unique);
+      LOG(debug) << "Action at " << Ttry << " for transtion " << i_unique << " is " << try_action;
+      if (try_action < min_action) {
+        min_action = try_action;
+        i_selected = i_unique;
+      }
+    }
+    if (std::isfinite(min_action)) {
+      LOG(debug) << "Select the symmetric partner " << i_selected << ".";
+    } else {
+      LOG(debug) << "Cannot select the symmetric partner. min action = " << min_action;
+      throw std::runtime_error("Non-finite action when selecting the symmetric partner");
+    }
+  }
+
+  Transition selected = unique_transitions[i_selected];
+  selected.id = currentID;
+
+  const double TN = get_Tnuc(tv, fv, i_selected, TC, T_low);
+  if (!std::isnan(TN)) {
+    const auto vacua = get_vacua_at_T(tv, fv, TN, i_selected);
+    selected.set_nucleation(TN, vacua[0], vacua[1]);
+  }
+  return {selected};
+}
+
+std::vector<Transition> TransitionFinder::find_multiple_transitions(const Phase &phase1, const Phase &phase2, double T1, double T2, size_t currentID) const {
+  const std::vector<double> roots = find_critical_temperatures(phase1, phase2, T1, T2);
+  if (roots.empty()) {
+    return {};
+  }
+
+  // Which phase is deeper at the lowest temperature at which both exist
+  const bool phase1_deeper_at_low = pf.delta_potential_at_T(phase1, phase2, T1) < 0.;
+
+  std::vector<Transition> found;
+  for (size_t k = 0; k < roots.size(); ++k) {
+    const double TC = roots[k];
+    const double T_low = k + 1 < roots.size() ? roots[k + 1] : T1;
+    const double T_high = k > 0 ? roots[k - 1] : T2;
+
+    // The true phase is the lower one just below TC. If the window below TC is empty (root at the bottom of the
+    // overlap), it is instead the higher one just above TC.
+    bool phase1_true;
+    if (TC - T_low > TC_tol_rel * TC) {
+      phase1_true = pf.delta_potential_at_T(phase1, phase2, 0.5 * (T_low + TC)) < 0.;
+    } else {
+      phase1_true = pf.delta_potential_at_T(phase1, phase2, 0.5 * (TC + T_high)) > 0.;
+    }
+
+    const Phase &tv = phase1_true ? phase1 : phase2;
+    const Phase &fv = phase1_true ? phase2 : phase1;
+    const bool inverse = phase1_true != phase1_deeper_at_low;
+
+    LOG(debug) << "TC = " << TC << ": transition " << fv.key << " -> " << tv.key
+               << " with metastability window [" << T_low << ", " << TC << "]"
+               << (inverse ? " (inverse)" : "");
+
+    for (const auto &t : make_transition(tv, fv, TC, T_low, inverse, currentID + found.size())) {
+      found.push_back(t);
+    }
+  }
+  return found;
 }
 
 std::vector<Eigen::VectorXd> TransitionFinder::get_vacua_at_T(const Phase &phase1, const Phase &phase2, double T, size_t i_unique) const {
@@ -356,7 +515,7 @@ void TransitionFinder::find_transitions() {
       const Phase *tv = ordered ? &phase1 : &phase2;
       const Phase *fv = ordered ? &phase2 : &phase1;
 
-      const std::vector<Transition> found = assume_only_one_transition ? find_transition(*tv, *fv, T_range[0], T_range[1], transitions.size()) : divide_and_find_transition(phase1, phase2, T_range[0], T_range[1], transitions.size());
+      const std::vector<Transition> found = assume_only_one_transition ? find_transition(*tv, *fv, T_range[0], T_range[1], transitions.size()) : find_multiple_transitions(phase1, phase2, T_range[0], T_range[1], transitions.size());
 
       for (const auto &f : found) {
         if (f.message == SUCCESS) {

@@ -78,8 +78,8 @@ void apply(const PhaseFinderConfig& c, PhaseFinder& pf)
 void apply(const TransitionFinderConfig& c, TransitionFinder& tf)
 {
     tf.set_n_ew_scalars(c.n_ew_scalars);
-    tf.set_separation(c.separation);
     tf.set_assume_only_one_transition(c.assume_only_one_transition);
+    tf.set_n_TC_scan(c.n_TC_scan);
     tf.set_TC_tol_rel(c.TC_tol_rel);
     tf.set_max_iter(c.max_iter);
     tf.set_change_rel_tol(c.change_rel_tol);
@@ -379,8 +379,8 @@ std::ostream& operator<<(std::ostream& o, const TransitionFinderConfig& c)
 {
     o << "[transition_finder]\n";
     PT_CONFIG_PRINT(n_ew_scalars);
-    PT_CONFIG_PRINT(separation);
     PT_CONFIG_PRINT(assume_only_one_transition);
+    PT_CONFIG_PRINT(n_TC_scan);
     PT_CONFIG_PRINT(TC_tol_rel);
     PT_CONFIG_PRINT(max_iter);
     PT_CONFIG_PRINT(change_rel_tol);

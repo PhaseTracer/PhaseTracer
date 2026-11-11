@@ -237,8 +237,7 @@ namespace PhaseTracer {
     {
         const int n = static_cast<int>(temps.size());
         const double tc = laurent_tc();
-        const double sgn = laurent_sign();
-        const bool tc_sampled = inverse ? temps.front() <= t_min : temps.back() >= t_max;
+        const bool tc_sampled = temps.back() >= t_max;
         if (n < 5 || tc_sampled)
         {
             LOG(warning) << "Need at least 5 valid action points away from Tc for the Laurent tail; found " << n << ".";
@@ -246,12 +245,11 @@ namespace PhaseTracer {
         }
 
         // The tail uses the three points nearest Tc
-        const int j = inverse ? 2 : n - 3;
-        const int step = inverse ? -1 : 1;
+        const int j = n - 3;
 
-        // Spline on the far side of the join, including the join point itself
-        const int spline_start = inverse ? j : 0;
-        const int spline_len = inverse ? n - j : j + 1;
+        // Spline below the join, including the join point itself
+        const int spline_start = 0;
+        const int spline_len = j + 1;
         alglib::real_1d_array temp_array, log_action_array;
         temp_array.setcontent(spline_len, temps.data() + spline_start);
         log_action_array.setcontent(spline_len, log_actions.data() + spline_start);
@@ -260,18 +258,18 @@ namespace PhaseTracer {
         double y, dy, ddy;
         alglib::spline1ddiff(log_action_spline, temps[j], y, dy, ddy);
 
-        // Three value conditions plus matching d(S/T)/dT at the join; x = sgn (Tc - T), so d/dT = -sgn d/dx
+        // Three value conditions plus matching d(S/T)/dT at the join; x = Tc - T, so d/dT = -d/dx
         Eigen::Matrix4d A;
         Eigen::Vector4d b;
         for (int k = 0; k < 3; k++)
         {
-            const int idx = j + step * k;
-            const double x = sgn * (tc - temps[idx]);
+            const int idx = j + k;
+            const double x = tc - temps[idx];
             A.row(k) << 1. / (x * x), 1. / x, 1., x;
             b(k) = std::exp(log_actions[idx]);
         }
-        const double x_join = sgn * (tc - temps[j]);
-        A.row(3) << sgn * 2. / (x_join * x_join * x_join), sgn / (x_join * x_join), 0., -sgn;
+        const double x_join = tc - temps[j];
+        A.row(3) << 2. / (x_join * x_join * x_join), 1. / (x_join * x_join), 0., -1.;
         b(3) = std::exp(log_actions[j]) * dy;
 
         const auto lu = A.fullPivLu();
@@ -301,7 +299,7 @@ namespace PhaseTracer {
 
         t_join = temps[j];
         use_laurent = true;
-        LOG(debug) << "Laurent tail " << (inverse ? "below" : "above") << " T = " << t_join << " with coefficients ("
+        LOG(debug) << "Laurent tail above T = " << t_join << " with coefficients ("
                    << laurent_coeffs[0] << ", " << laurent_coeffs[1] << ", "
                    << laurent_coeffs[2] << ", " << laurent_coeffs[3] << ")";
         return true;
@@ -312,11 +310,10 @@ namespace PhaseTracer {
     {
         // Keep x positive so evaluations at or beyond Tc stay large but finite
         const double tc = laurent_tc();
-        const double sgn = laurent_sign();
-        const double x = std::max(sgn * (tc - temperature), 1e-8 * tc);
+        const double x = std::max(tc - temperature, 1e-8 * tc);
         const auto& [a, b, c, d] = laurent_coeffs;
         s = a / (x * x) + b / x + c + d * x;
-        ds = sgn * (2. * a / (x * x * x) + b / (x * x) - d);
+        ds = 2. * a / (x * x * x) + b / (x * x) - d;
         d2s = 6. * a / (x * x * x * x) + 2. * b / (x * x * x);
     }
 

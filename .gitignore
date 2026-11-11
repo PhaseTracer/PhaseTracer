@@ -39,5 +39,6 @@ Doxyfile
 /example/BetaProject/
 /example/PythonInterface/
 /example/BubbleDetBridge/
+/example/InverseTransition/
 /example/run_bubbledet_prefactor.cpp
 /example/run_scalar_yukawa_bubbledet.cpp

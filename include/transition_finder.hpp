@@ -19,6 +19,8 @@
 #define PHASETRACER_TRANSITION_FINDER_HPP_
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <ostream>
 #include <fstream>
 #include <string>
@@ -53,7 +55,16 @@ struct Transition {
   Phase false_phase;
   Eigen::VectorXd true_vacuum;
   Eigen::VectorXd false_vacuum;
-  bool inverse;
+  /**
+    Whether this is an inverse transition
+  */
+  bool inverse = false;
+  /**
+    Temperature window for which the false phase is metastable
+    Only set when assume_only_one_transition = true
+  */
+  double T_window_low = std::numeric_limits<double>::quiet_NaN();
+  double T_window_high = std::numeric_limits<double>::quiet_NaN();
   double gamma;
   std::vector<bool> changed;
   double delta_potential;
@@ -94,6 +105,14 @@ struct Transition {
     subcritical = subcritical_;
   }
 
+  void set_window(double T_low, double T_high) {
+    T_window_low = T_low;
+    T_window_high = T_high;
+  }
+
+  /** Whether the metastability window has been set */
+  bool has_window() const { return std::isfinite(T_window_low) && std::isfinite(T_window_high); }
+
   void set_nucleation(double T, Eigen::VectorXd true_vacuum, Eigen::VectorXd false_vacuum) {
     calculate_action = true;
     TN = T;
@@ -116,7 +135,12 @@ struct Transition {
         << "false vacuum (TC) = " << a.false_vacuum << std::endl
         << "true vacuum (TC) = " << a.true_vacuum << std::endl
         << "gamma (TC) = " << a.gamma << std::endl
-        << "delta potential (TC) = " << a.delta_potential << std::endl;
+        << "delta potential (TC) = " << a.delta_potential << std::endl
+        << "inverse = " << (a.inverse ? "true" : "false") << std::endl;
+      if (a.has_window()) {
+        o << "metastability window = [" << a.T_window_low << ", " << a.T_window_high << "] "
+          << PhaseTracer::scale.name() << std::endl;
+      }
 
       if (a.calculate_action) {
         o << "TN = " << a.TN << std::endl
@@ -213,8 +237,21 @@ private:
   /** Find critical temperature between two phases */
   double find_critical_temperature(const Phase &phase1, const Phase &phase2, double T1, double T2) const;
 
-  /** Find many transitions between two phases at a particular resolution */
-  std::vector<Transition> divide_and_find_transition(const Phase &phase1, const Phase &phase2, double T1, double T2, size_t currentID) const;
+  /**
+    Find every critical temperature between two phases in [T1, T2]: scan the interpolated phases for sign
+    changes of V1 - V2 and refine each bracket with find_critical_temperature. Returned in descending order.
+  */
+  std::vector<double> find_critical_temperatures(const Phase &phase1, const Phase &phase2, double T1, double T2) const;
+
+  /**
+    Build the transition(s) from false phase fv to true phase tv at a known critical temperature TC, with the
+    false phase metastable in [T_low, TC].
+  */
+  std::vector<Transition> make_transition(const Phase &tv, const Phase &fv, double TC, double T_low, bool inverse,
+                                          size_t currentID) const;
+
+  /** Find all transitions between two phases that may have several critical temperatures */
+  std::vector<Transition> find_multiple_transitions(const Phase &phase1, const Phase &phase2, double T1, double T2, size_t currentID) const;
 
   /** Find un-overlapped temperature region between the two phases*/
   std::vector<double> get_un_overlapped_T_range(const Phase &phase1, const Phase &phase2, double T1, double T2) const;
@@ -228,10 +265,12 @@ private:
   /** Number of scalar fields that could break electroweak symmetry */
   PROPERTY(int, n_ew_scalars, -1)
 
-  /** Minimum separation between critical temperatures */
-  PROPERTY(double, separation, 1.)
-  /** Assume at most one critical temperature between two phases */
+  /**
+    Assume at most one critical temperature between two phases.
+  */
   PROPERTY(bool, assume_only_one_transition, true)
+  /** Minimum number of intervals used to scan for critical temperatures when assume_only_one_transition is false */
+  PROPERTY(size_t, n_TC_scan, 200)
   /** Relative precision in critical temperature */
   PROPERTY(double, TC_tol_rel, 1.e-4)
   /** Maximum number of iterations when finding a critical temperature */

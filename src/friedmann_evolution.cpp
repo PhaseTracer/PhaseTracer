@@ -57,8 +57,8 @@ namespace PhaseTracer {
             throw std::runtime_error("Friedmann solution has insufficient data points.");
         }
 
-        t_min = !inverse_transition ? system.T_f.back() : system.T_f.front();
-        t_max = !inverse_transition ? system.T_f.front() : system.T_f.back();
+        t_min = system.T_f.back();
+        t_max = system.T_f.front();
         LOG(debug) << "Updated t_min to " << t_min << " and t_max to " << t_max << " after Friedmann evolution.";
         
         const double I3_min = system.I_3.back();
@@ -312,7 +312,7 @@ namespace PhaseTracer {
 
         require_solved("get_transition_milestone");
 
-        double t_limit = inverse_transition ? t_min : t_max;
+        double t_limit = t_max;
 
         const auto valid = valid_lower_bound(target_function);
         if(valid)
@@ -613,12 +613,12 @@ namespace PhaseTracer {
         }
 
         // True phase: start from its full EoS range and trim both ends to the monotonic region around Tc.
-        // T_true is not tied to the decay-rate range, only to the range over which e_minus(T) can be inverted.
+        // T_true doesn't need to be fixed to the decay rate range, only where e_minus can be inverted.
         auto e_true = [this](double T) { return eos.get_energy_minus(T); };
         auto p_true = [this](double T) { return eos.get_pressure_minus(T); };
         const double t_lo = eos.get_t_min_true();
         const double t_hi = eos.get_t_max_true();
-        const double T_c = std::clamp(inverse_transition ? t_min : t_max, t_lo, t_hi);
+        const double T_c = std::clamp(t_max, t_lo, t_hi);
         const int N_lo = std::max(1, static_cast<int>(std::ceil((N - 1) * (T_c - t_lo) / (t_hi - t_lo))));
         const int N_hi = std::max(1, static_cast<int>(std::ceil((N - 1) * (t_hi - T_c) / (t_hi - t_lo))));
         t_min_true = (T_c > t_lo) ? monotonic_limit(e_true, p_true, T_c, t_lo, N_lo) : t_lo;
@@ -695,12 +695,7 @@ namespace PhaseTracer {
     void
     FriedmannEvolution::evolve_friedmann()
     {
-        if(inverse_transition) { LOG(debug) << "Solving FJMAK for inverse transition."; }
-        const double H_sign = inverse_transition ? -1.0 : 1.0;
-
-        // Only the false phase is bounded by the decay-rate range [t_min, t_max]; T_true has its own bracket
         const double e_false_min = eos.get_energy_plus(t_min);
-        const double e_false_max = eos.get_energy_plus(t_max);
         true_temperature_clamped = false;
 
         namespace odeint = boost::numeric::odeint;
@@ -738,13 +733,11 @@ namespace PhaseTracer {
             const double hubble = get_hubble_rate(true_vacuum_fraction, e_false, e_true);
             const double gamma = decay_rate.get_gamma(T_false);
 
-            const double H_signed = H_sign * hubble;
-
             const double time = std::exp(tau);
             const double time_H = time * H_ref;         // dimensionless time
-            const double hubble_ratio = H_signed / H_ref;
+            const double hubble_ratio = hubble / H_ref;
 
-            dstate[2] = time * a * H_signed;
+            dstate[2] = time * a * hubble;
 
             dstate[3] = time_H * (gamma / H_ref4 - 3.0 * hubble_ratio * I_0); // d(I_0/H_ref^3)/d(ln t)
             dstate[4] = time_H * (      I_0      - 2.0 * hubble_ratio * I_1); // d(I_1/H_ref^2)/d(ln t)
@@ -754,8 +747,8 @@ namespace PhaseTracer {
             const double deriv_true_vacuum_fraction = 4.0/3.0*M_PI*vw*vw*vw * false_vacuum_fraction * dstate[6];
             const double reheating = (true_vacuum_fraction < 1e-30) ? 0.0 : deriv_true_vacuum_fraction/true_vacuum_fraction * latent_heat;
 
-            dstate[0] = time * (- 3.0 * H_signed * (e_false + p_false));           // d(e_false)/d(ln t)
-            dstate[1] = time * (- 3.0 * H_signed * (e_true + p_true)) + reheating; // d(e_true)/d(ln t)
+            dstate[0] = time * (- 3.0 * hubble * (e_false + p_false));           // d(e_false)/d(ln t)
+            dstate[1] = time * (- 3.0 * hubble * (e_true + p_true)) + reheating; // d(e_true)/d(ln t)
 
             dstate[7] = time * (4.0/3.0 * M_PI * gamma * false_vacuum_fraction / (hubble*hubble*hubble));
             dstate[8] = time_H * (- 3.0 * hubble_ratio * number_density + gamma * false_vacuum_fraction / H_ref4); // d(n/H_ref^3)/d(ln t)
@@ -780,9 +773,7 @@ namespace PhaseTracer {
             const double T_true  = match_T_true(e_true, root_tol);
 
             // Stop once the false phase leaves the decay-rate range
-            const bool false_phase_at_bound = inverse_transition
-                ? (T_false >= t_max || e_false >= e_false_max)
-                : (T_false <= t_min || e_false <= e_false_min);
+            const bool false_phase_at_bound = T_false <= t_min || e_false <= e_false_min;
             if (false_phase_at_bound)
             {
                 throw TransitionCompleteException{};
@@ -836,9 +827,9 @@ namespace PhaseTracer {
         // set initial time to be just below critical temp
         LOG(debug) << "Friedmann evolution temperature bounds: t_min = " << t_min << ", t_max = " << t_max;
         double d_temp = initial_temperature_offset*(t_max - t_min);
-        double T_initial = inverse_transition ? t_min + d_temp : t_max - d_temp;
+        double T_initial = t_max - d_temp;
 
-        const double e_initial = inverse_transition ? eos.get_energy_plus(T_initial) : eos.get_energy_plus(t_max);
+        const double e_initial = eos.get_energy_plus(t_max);
         state_type initial_state = {e_initial, e_initial, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         double initial_time = std::log(0 - d_temp*get_time_temperature_false(T_initial));
 
@@ -915,6 +906,24 @@ namespace PhaseTracer {
 
         LOG(trace) << "Fitting splines to Friedmann system with " << system.time.size() << " data points.";
 
+        // T_false must be strictly decreasing.
+        std::vector<std::size_t> keep = {0};
+        for (std::size_t i = 1; i < system.time.size(); ++i)
+        {
+            if (system.T_f[i] < system.T_f[keep.back()]) { keep.push_back(i); }
+        }
+        if (keep.size() < system.time.size())
+        {
+            LOG(debug) << "Dropped " << system.time.size() - keep.size()
+                       << " Friedmann points with repeated or increasing T_false before fitting splines.";
+        }
+        if (keep.size() < 4)
+        {
+            throw std::runtime_error("Friedmann solution has too few distinct temperatures (" +
+                                     std::to_string(keep.size()) + ") to fit splines.");
+        }
+        const std::size_t n = keep.size();
+
         alglib::real_1d_array T_false_array;
         alglib::real_1d_array T_true_array; 
         alglib::real_1d_array log_time_array;
@@ -926,16 +935,16 @@ namespace PhaseTracer {
         alglib::real_1d_array log_bubble_number_density_array;
         alglib::real_1d_array log_mean_bubble_radius_array;
 
-        T_false_array.setlength(system.time.size());
-        T_true_array.setlength(system.time.size());
-        log_time_array.setlength(system.time.size());
-        scale_factor_array.setlength(system.time.size());
-        hubble_rate_array.setlength(system.time.size());
-        log_action_array.setlength(system.time.size());
-        log_I_3_array.setlength(system.time.size());
-        log_nucleation_rate_array.setlength(system.time.size());
-        log_bubble_number_density_array.setlength(system.time.size());
-        log_mean_bubble_radius_array.setlength(system.time.size());
+        T_false_array.setlength(n);
+        T_true_array.setlength(n);
+        log_time_array.setlength(n);
+        scale_factor_array.setlength(n);
+        hubble_rate_array.setlength(n);
+        log_action_array.setlength(n);
+        log_I_3_array.setlength(n);
+        log_nucleation_rate_array.setlength(n);
+        log_bubble_number_density_array.setlength(n);
+        log_mean_bubble_radius_array.setlength(n);
 
         auto log_safe = [](double x, std::string caller = "") 
         {
@@ -946,18 +955,19 @@ namespace PhaseTracer {
 
         LOG(trace) << "Populating arrays for spline fitting.";
 
-        for (std::size_t i = 0; i < system.time.size(); ++i)
+        for (std::size_t k = 0; k < n; ++k)
         {
-            T_false_array[i] = system.T_f[i];
-            T_true_array[i] = system.T_t[i];
-            log_time_array[i] = system.log_time[i];
-            scale_factor_array[i] = system.a[i];
-            hubble_rate_array[i] = system.hubble[i];
-            log_action_array[i] = (i==0) ? -700 : log_safe(system.action[i], "log_action");
-            log_I_3_array[i] = (i==0) ? -700 : log_safe(system.I_3[i], "log_I_3");
-            log_nucleation_rate_array[i] = (i==0) ? -700 : log_safe(system.nucleation_rate[i], "log_nucleation_rate");
-            log_bubble_number_density_array[i] = (i==0) ? -700 : log_safe(system.number_density[i], "log_bubble_number_density");
-            log_mean_bubble_radius_array[i] = (i==0) ? -700 : log_safe(system.mean_bubble_radius[i], "log_mean_bubble_radius");
+            const std::size_t i = keep[k];
+            T_false_array[k] = system.T_f[i];
+            T_true_array[k] = system.T_t[i];
+            log_time_array[k] = system.log_time[i];
+            scale_factor_array[k] = system.a[i];
+            hubble_rate_array[k] = system.hubble[i];
+            log_action_array[k] = (i==0) ? -700 : log_safe(system.action[i], "log_action");
+            log_I_3_array[k] = (i==0) ? -700 : log_safe(system.I_3[i], "log_I_3");
+            log_nucleation_rate_array[k] = (i==0) ? -700 : log_safe(system.nucleation_rate[i], "log_nucleation_rate");
+            log_bubble_number_density_array[k] = (i==0) ? -700 : log_safe(system.number_density[i], "log_bubble_number_density");
+            log_mean_bubble_radius_array[k] = (i==0) ? -700 : log_safe(system.mean_bubble_radius[i], "log_mean_bubble_radius");
         }
 
         LOG(trace) << "Fitting splines to Friedmann system data.";

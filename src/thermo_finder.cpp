@@ -16,8 +16,27 @@
 // ====================================================================
 
 #include <cmath>
+#include <cstdlib>
+#include <memory>
+#include <typeinfo>
+
+#include <cxxabi.h>
+#include <ap.h>
+
 #include "logger.hpp"
 #include "thermo_finder.hpp"
+
+namespace {
+/** Demangled type name of the exception currently being handled (inside a catch block) */
+std::string current_exception_type_name()
+{
+    const std::type_info* type = abi::__cxa_current_exception_type();
+    if (!type) { return "unknown type"; }
+    int status = 0;
+    std::unique_ptr<char, void (*)(void*)> name(abi::__cxa_demangle(type->name(), nullptr, nullptr, &status), std::free);
+    return status == 0 && name ? name.get() : type->name();
+}
+} // namespace
 
 namespace PhaseTracer {
 
@@ -43,8 +62,6 @@ namespace PhaseTracer {
     ) : ac(ac_in), transition(std::make_unique<Transition>(t_in))
     {
         decay_rate = std::make_unique<FalseVacuumDecayRate>(*transition, ac);
-        decay_rate->set_t_min(transition->false_phase.T.front());
-        decay_rate->set_t_max(transition->TC);
         decay_rate->set_spline_evaluations(action_spline_evaluations_in);
         decay_rate->set_warm_start_chunk_size(warm_start_chunk_size_in);
         decay_rate->set_smoothing_window(action_smoothing_window_in);
@@ -114,9 +131,13 @@ namespace PhaseTracer {
             } catch (const std::exception& e) {
                 LOG(debug) << "Error computing thermal parameters for transition @ TC = " << t.TC << ": " << e.what();
                 failure_messages.push_back("TC = " + std::to_string(t.TC) + ": " + e.what());
+            } catch (const alglib::ap_error& e) {
+                LOG(debug) << "ALGLIB error computing thermal parameters for transition @ TC = " << t.TC << ": " << e.msg;
+                failure_messages.push_back("TC = " + std::to_string(t.TC) + ": ALGLIB error: " + e.msg);
             } catch (...) {
-                LOG(debug) << "Unknown error computing thermal parameters for transition @ TC = " << t.TC;
-                failure_messages.push_back("TC = " + std::to_string(t.TC) + ": unknown error");
+                const std::string type = current_exception_type_name();
+                LOG(debug) << "Unknown error (" << type << ") computing thermal parameters for transition @ TC = " << t.TC;
+                failure_messages.push_back("TC = " + std::to_string(t.TC) + ": unknown error (" + type + ")");
             }
         }
 

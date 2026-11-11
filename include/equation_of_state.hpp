@@ -121,11 +121,11 @@ public:
     EquationOfState& operator=(EquationOfState&&) = default;
 
     explicit EquationOfState(const Transition& transition_in) :
-    transition(transition_in), inverse(transition_in.inverse),
+    transition(transition_in),
     t_min_false(transition_in.false_phase.T.front()), t_max_false(transition_in.false_phase.T.back()),
     t_min_true(transition_in.true_phase.T.front()), t_max_true(transition_in.true_phase.T.back()) {
-        if(!inverse) {t_min = transition_in.false_phase.T.front(); t_max = transition_in.TC;}
-        else {t_min = transition_in.TC; t_max = 0.995 * transition_in.false_phase.T.back();}
+        t_min = transition_in.has_window() ? transition_in.T_window_low : transition_in.false_phase.T.front();
+        t_max = transition_in.TC;
     }
 
     /**
@@ -331,9 +331,6 @@ private :
 
     /** Reference to transition for which the equation of state is computed */
     const Transition& transition;
-
-    /** Whether the passed transition is an inverse transition or not. */
-    bool inverse;
 
     /**
      * Minimum and maximum temperatures of the transition.

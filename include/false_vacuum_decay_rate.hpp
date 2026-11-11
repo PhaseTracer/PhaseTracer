@@ -54,14 +54,11 @@ public:
     FalseVacuumDecayRate& operator=(FalseVacuumDecayRate&&) = default;
     
     FalseVacuumDecayRate(const Transition& t_in, const ActionCalculator& ac_in)
-    : ac(ac_in), t(t_in), inverse(t_in.inverse) 
+    : ac(ac_in), t(t_in)
     {
-        if(!inverse) {t_min = t_in.false_phase.T.front(); t_max = t_in.TC;}
-        else {t_min = t_in.TC; t_max = 0.995 * t_in.false_phase.T.back();}
+        t_min = t_in.has_window() ? t_in.T_window_low : t_in.false_phase.T.front();
+        t_max = t_in.TC;
     }
-
-    /** Whether the passed transition is an inverse transition or not. */
-    bool inverse;
 
     /**
      * @brief Solves the bounce action over [t_min, t_max] and fits the log(action), log(prefactor) and log(gamma) splines.
@@ -175,7 +172,7 @@ private:
 
     /**
      * Fits S/T = a/x^2 + b/x + c + d x, with x = |T_c - T|, through the three
-     * points nearest T_c (highest temperatures, or lowest for an inverse transition),
+     * points nearest T_c (highest temperatures),
      * matching d(S/T)/dT to log_action_spline at the one furthest from T_c.
      * Sets use_laurent and t_join on success.
      */
@@ -184,16 +181,13 @@ private:
     /** Evaluates the Laurent tail S/T and its first two temperature derivatives (of S/T) */
     void laurent_eval(double temperature, double& s, double& ds, double& d2s) const;
 
-    /** Temperature at which the action diverges: t_max (= Tc) normally, t_min (= Tc) for an inverse transition */
-    double laurent_tc() const { return inverse ? t_min : t_max; }
-
-    /** Sign such that x = sign * (Tc - T) > 0 on the side of Tc where the action is computed */
-    double laurent_sign() const { return inverse ? -1. : 1.; }
+    /** Temperature at which the action diverges: t_max (= Tc) */
+    double laurent_tc() const { return t_max; }
 
     /** Whether T lies between the join point and Tc, where the Laurent tail replaces the spline */
     bool in_laurent_tail(double temperature) const
     {
-        return use_laurent && (inverse ? temperature < t_join : temperature > t_join);
+        return use_laurent && temperature > t_join;
     }
 
     /** Throws std::logic_error if calculate() has not been called */

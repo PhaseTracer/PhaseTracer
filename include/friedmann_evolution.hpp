@@ -157,7 +157,7 @@ public :
     NucleationHistory nucleation_history;
 
     FriedmannEvolution(FalseVacuumDecayRate& decay_rate_in, EquationOfState& eos_in) :
-    decay_rate(decay_rate_in), eos(eos_in), inverse_transition(decay_rate.inverse)
+    decay_rate(decay_rate_in), eos(eos_in)
     {}
 
     /**
@@ -316,9 +316,6 @@ private:
     /** Reference to equation of state class */
     EquationOfState& eos;
 
-    /** Whether the passed transition is an inverse transition or not. */
-    bool inverse_transition;
-
     double t_min = 0.0;
     double t_max = 0.0;
 
@@ -403,8 +400,7 @@ private:
     /** @brief Check if the lower bound is valid for the target function */
     const bool valid_lower_bound(std::function<double(double)> target_function, double tol = 1e-8)
     {
-        double t_check = inverse_transition ? t_max : t_min;
-        return target_function(t_check) < tol;
+        return target_function(t_min) < tol;
     }
 
     /** @brief Find the temperature that satisfies the target function */
