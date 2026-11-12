@@ -167,12 +167,6 @@ public:
 
   std::vector<Eigen::VectorXd> get_vacua_at_T(const Phase &phase1, const Phase &phase2, double T, size_t i_unique = 0) const;
 
-  double get_action(const Eigen::VectorXd &vacuum_1, const Eigen::VectorXd &vacuum_2, double T) const;
-
-  double get_action(const Phase &phase1, const Phase &phase2, double T, size_t i_unique = 0) const;
-
-  std::vector<double> get_action(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, size_t i_unique = 0) const;
-
   /** Retrieve all transition paths */
   std::vector<TransitionGraph::Path> get_transition_paths() const { return transition_paths; }
 

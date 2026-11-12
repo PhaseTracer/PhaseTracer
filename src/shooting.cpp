@@ -383,11 +383,11 @@ Profile1D Shooting::findProfile(double metaMin, double absMin, double xguess, in
   findBarrierLocation();
   findRScale();
 
-  // Set r parameters
-  rmin *= rscale;
-  double dr0 = rmin;
-  double drmin = 0.01 * rmin;
-  rmax *= rscale;
+  // Set r parameters.
+  const double r_min = rmin * rscale;
+  double dr0 = r_min;
+  double drmin = 0.01 * r_min;
+  const double r_max = rmax * rscale;
   // Set the phi parameters
   const double delta_phi = phi_metaMin - phi_absMin;
   const std::vector<double> epsabs = {fabs(delta_phi * phitol), fabs(delta_phi * phitol / rscale)};
@@ -413,7 +413,7 @@ Profile1D Shooting::findProfile(double metaMin, double absMin, double xguess, in
       return profile_inf;
     }
     double r0_, phi0, dphi0;
-    initialConditions(delta_phi0, rmin, delta_phi_cutoff, &r0_, &phi0, &dphi0);
+    initialConditions(delta_phi0, r_min, delta_phi_cutoff, &r0_, &phi0, &dphi0);
 
     if (not std::isfinite(r0_) or not std::isfinite(x)) {
       if (std::isnan(rf)) {
@@ -426,7 +426,7 @@ Profile1D Shooting::findProfile(double metaMin, double absMin, double xguess, in
     y0[0] = phi0;
     y0[1] = dphi0;
     std::vector<double> yf(2);
-    int shooting_type = integrateProfile(r0, y0, &rf, &yf, dr0, epsabs, epsfrac, drmin, rmax);
+    int shooting_type = integrateProfile(r0, y0, &rf, &yf, dr0, epsabs, epsfrac, drmin, r_max);
 
     if (shooting_type == 0) {
       break;

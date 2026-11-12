@@ -276,13 +276,15 @@ public :
      *  @param decay_rate The false vacuum decay rate object.
      *  @param eos The equation of state object.
      *  @param tm The Friedmann evolution object.
+     *  @param wall_speed The wall speed used for betaH_eff.
      */
     const void add_thermal_parameter_values
     (
         TransitionMilestone& milestone, 
         const FalseVacuumDecayRate& decay_rate, 
         const EquationOfState& eos, 
-        FriedmannEvolution& tm
+        FriedmannEvolution& tm,
+        double wall_speed
     );
 
     /** 
@@ -479,8 +481,9 @@ private :
      *  @param percolation The percolation milestone to be revised.
      *  @param eos The equation of state object.
      *  @param tm The Friedmann evolution object.
+     *  @return The self-consistent wall speed.
      */
-    const void revise_percolation_temperature(TransitionMilestone& percolation, const EquationOfState& eos, const FriedmannEvolution& tm);
+    double revise_percolation_temperature(TransitionMilestone& percolation, const EquationOfState& eos, const FriedmannEvolution& tm);
 
     // ======================= Settings for ThermoFinder =======================
 

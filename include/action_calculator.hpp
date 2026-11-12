@@ -112,14 +112,13 @@ public:
   }
 
   void set_action_calculator(ActionMethod am) {
-    action_method = am;
-
 #ifndef BUILD_WITH_BP
-    if (action_method == ActionMethod::BubbleProfiler || action_method == ActionMethod::All) {
+    if (am == ActionMethod::BubbleProfiler || am == ActionMethod::All) {
       LOG(fatal) << "Enable BubbleProfiler in CMake configuration before using it.";
       throw std::runtime_error("BubbleProfiler is not installed.");
     }
 #endif
+    action_method = am;
   }
 
   ActionMethod get_action_calculator() const { return action_method; }
@@ -168,7 +167,7 @@ public:
     const auto phase1_at_T = pf.phase_at_T(phase1, T);
     const auto phase2_at_T = pf.phase_at_T(phase2, T);
     const auto true_vacua_at_T = pf.symmetric_partners(phase1_at_T.x);
-    return {phase2_at_T.x, true_vacua_at_T[i_unique]};
+    return {phase2_at_T.x, true_vacua_at_T.at(i_unique)};
   }
 
   ActionResult get_action_full(const Phase &phase1, const Phase &phase2, double T, size_t i_unique = 0) const {

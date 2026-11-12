@@ -37,6 +37,11 @@ namespace PhaseTracer {
     {
         calculated = false;
 
+        if (n_temp < 2)
+        {
+            throw std::invalid_argument("EquationOfState n_temp must be at least 2");
+        }
+
         const double norm = energy_norm.value_or(find_normalisation(transition.true_phase));
         LOG(debug) << "Energy normalization set to " << norm;
 

@@ -394,14 +394,16 @@ private:
 	void add_noise_curves(GravWaveSpectrum &sp) const;
 
 	/**
-	 * @brief Helper to calculate RH from betaH.
+	 * @brief Helper to calculate R*H, the mean bubble separation in Hubble units, from betaH.
 	 * @param betaH The inverse time scale of the phase transition.
-	 * @return The Hubble radius corresponding to the given betaH.
+	 * @param vw The bubble wall speed.
+	 * @param cs The sound speed in the false vacuum.
+	 * @return R*H = (8 pi / f_perc)^(1/3) max(vw, cs) / betaH, the inverse of ThermoFinder::get_betaH_eff.
 	 */
-    double get_RH(const double& betaH) const;
+    double get_RH(const double& betaH, const double& vw, const double& cs) const;
 
 	std::array<double, 1> get_collision_peaks(const double &H0_star, const double &RH) const;
-	std::array<double, 2> get_sound_wave_peaks(const double& H0_star, const double& RH, const double& vw=std::sqrt(1/3), const double& cs=std::sqrt(1/3)) const;
+	std::array<double, 2> get_sound_wave_peaks(const double& H0_star, const double& RH, const double& vw=std::sqrt(1./3.), const double& cs=std::sqrt(1./3.)) const;
 	std::array<double, 3> get_turbulence_peaks(const double& H0_star, const double& RH, const double& K_turb) const;
 
 	/**

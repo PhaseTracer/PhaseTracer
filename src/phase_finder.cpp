@@ -698,7 +698,7 @@ Point PhaseFinder::find_min(const Eigen::VectorXd &guess, double T, Eigen::Vecto
                << ". error code = " << result
                << ". result = " << minima_VectorXd
                << ". step = " << step;
-    std::runtime_error("nlopt failed");
+    throw std::runtime_error("nlopt failed");
   } else if (result == 5 || result == 6) {
     LOG(warning) << "nlopt timed out/reached maximum function evaluations at T = " << T
                  << " and guess = "
@@ -719,10 +719,10 @@ Point PhaseFinder::find_min(const Eigen::VectorXd &guess, double T, Eigen::Vecto
 
 Point PhaseFinder::phase_at_T(const Phase &phase, double T) const {
   if (T >= phase.T.back()) {
-    return {phase.X.back(), phase.V.back(), T};
+    return {phase.X.back(), P.V(phase.X.back(), T), T};
   }
   if (T <= phase.T.front()) {
-    return {phase.X.front(), phase.V.front(), T};
+    return {phase.X.front(), P.V(phase.X.front(), T), T};
   }
 
   size_t n = std::lower_bound(phase.T.begin(), phase.T.end(), T) - phase.T.begin();
@@ -1260,8 +1260,15 @@ void PhaseFinder::split_overlapping_phases(Phase &phase1, Phase &phase2, bool is
 }
 
 bool PhaseFinder::out_of_bounds(const Eigen::VectorXd &x) const {
-  std::vector<double> vector_x(x.data(), x.data() + x.rows() * x.cols());
-  return (vector_x <= lower_bounds) || (vector_x >= upper_bounds);
+  if (lower_bounds.size() != static_cast<size_t>(x.size()) || upper_bounds.size() != static_cast<size_t>(x.size())) {
+    throw std::invalid_argument("PhaseFinder bounds must have one entry per field");
+  }
+  for (int i = 0; i < x.size(); i++) {
+    if (x[i] <= lower_bounds[i] || x[i] >= upper_bounds[i]) {
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace PhaseTracer

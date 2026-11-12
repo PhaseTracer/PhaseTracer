@@ -235,33 +235,8 @@ std::vector<Eigen::VectorXd> TransitionFinder::get_vacua_at_T(const Phase &phase
   const auto phase1_at_T = pf.phase_at_T(phase1, T);
   const auto phase2_at_T = pf.phase_at_T(phase2, T);
   const auto true_vacua_at_T = pf.symmetric_partners(phase1_at_T.x);
-  return {phase2_at_T.x, true_vacua_at_T[i_unique]};
+  return {phase2_at_T.x, true_vacua_at_T.at(i_unique)};
 }
-
-// is this still needed?
-// double TransitionFinder::get_action(const Eigen::VectorXd &vacuum_1, const Eigen::VectorXd &vacuum_2, double T) const {
-//   return ac.get_action(vacuum_1, vacuum_2, T);
-// }
-
-// double TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, double T, size_t i_unique) const {
-//   const auto vacua = get_vacua_at_T(phase1, phase2, T, i_unique);
-//   return ac.get_action(vacua[0], vacua[1], T);
-// }
-
-// std::vector<double> TransitionFinder::get_action(const Phase &phase1, const Phase &phase2, std::vector<double> T_list, size_t i_unique) const {
-//   std::vector<double> action_list;
-//   for (const auto Ti : T_list) {
-//     double action;
-//     try {
-//       action = get_action(phase1, phase2, Ti, i_unique);
-//     } catch (char *str) {
-//       LOG(warning) << str << std::endl;
-//       action = std::numeric_limits<double>::max();
-//     }
-//     action_list.push_back(action);
-//   }
-//   return action_list;
-// }
 
 double TransitionFinder::gamma(const Eigen::VectorXd &true_vacuum, const Eigen::VectorXd &false_vacuum, const double TC) const {
   const int b = true_vacuum.size() + 1;

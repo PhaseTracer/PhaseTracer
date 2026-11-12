@@ -182,16 +182,16 @@ GravWaveCalculator::GW_turbulence_legacy(double f, double alpha, double beta_H, 
 	double legacy_vw = (vw==0) ? 0.3 : vw;
 	double omega_turb;
 	double hn = 1.65e-5 * (to_GeV(T_ref) / 100) * pow(g_eff / 100, 1. / 6);
-	double f_peak_turb = 2.7e-5 / vw * beta_H * (to_GeV(T_ref) / 100) * pow(g_eff / 100, 1. / 6);
-	double kappa_turb = get_kappa_turb(alpha, vw, cs);
-	omega_turb = 3.35e-4 * pow(beta_H, -1.) * pow(kappa_turb * alpha / (1 + alpha), 3. / 2) * pow(100 / g_eff, 1. / 3) * vw * pow(f / f_peak_turb, 3) / (pow(1 + f / f_peak_turb, 11. / 3) * (1 + 8 * 3.1415926 * f / hn));
+	double f_peak_turb = 2.7e-5 / legacy_vw * beta_H * (to_GeV(T_ref) / 100) * pow(g_eff / 100, 1. / 6);
+	double kappa_turb = get_kappa_turb(alpha, legacy_vw, cs);
+	omega_turb = 3.35e-4 * pow(beta_H, -1.) * pow(kappa_turb * alpha / (1 + alpha), 3. / 2) * pow(100 / g_eff, 1. / 3) * legacy_vw * pow(f / f_peak_turb, 3) / (pow(1 + f / f_peak_turb, 11. / 3) * (1 + 8 * 3.1415926 * f / hn));
 	return omega_turb;
 }
 
 double 
 GravWaveCalculator::GW_bubble_collision(double f, double alpha, double beta_H, double T_ref, double T_reh, double vw, double cs, double g_eff, double h_eff) const
 {
-	const double RH = get_RH(beta_H);
+	const double RH = get_RH(beta_H, vw, cs);
 	const double prefactor = get_prefactor(g_eff, h_eff);
 	const double H0_star = get_Hubble_rate_today(T_reh, g_eff, h_eff);
 	const double kappa_col = get_kappa_col(alpha);
@@ -207,7 +207,7 @@ GravWaveCalculator::GW_bubble_collision(double f, double alpha, double beta_H, d
 double 
 GravWaveCalculator::GW_sound_wave(double f, double alpha, double beta_H, double T_ref, double T_reh, double vw, double cs, double g_eff, double h_eff) const
 {
-	const double RH = get_RH(beta_H);
+	const double RH = get_RH(beta_H, vw, cs);
 	const double prefactor = get_prefactor(g_eff, h_eff);
 	const double H0_star = get_Hubble_rate_today(T_reh, g_eff, h_eff);
 	const double kappa_sw = get_kappa_sw(alpha, vw, cs);
@@ -227,7 +227,7 @@ GravWaveCalculator::GW_sound_wave(double f, double alpha, double beta_H, double 
 double 
 GravWaveCalculator::GW_turbulence(double f, double alpha, double beta_H, double T_ref, double T_reh, double vw, double cs, double g_eff, double h_eff) const
 {
-	const double RH = get_RH(beta_H);
+	const double RH = get_RH(beta_H, vw, cs);
 	const double prefactor = get_prefactor(g_eff, h_eff);
 	const double H0_star = get_Hubble_rate_today(T_reh, g_eff, h_eff);
 	const double kappa_turb = get_kappa_turb(alpha, vw, cs);
@@ -306,7 +306,7 @@ GravWaveCalculator::calc_spectrum(const TransitionMilestone &milestone)
 
 	if(!use_legacy_gw_methods)
 	{
-		RH = get_RH(sp.beta_H);
+		RH = get_RH(sp.beta_H, sp.vw, sp.cs);
 		prefactor = get_prefactor(sp.g_eff, sp.h_eff);
 		H0_star = get_Hubble_rate_today(sp.Treh, sp.g_eff, sp.h_eff);
 
@@ -393,6 +393,7 @@ std::vector<GravWaveSpectrum> GravWaveCalculator::calc_spectrums()
 
 	if (tm)
 	{
+		spectrums.clear();
 		for (const auto &tps : tm->get_thermal_parameters()) 
 		{
 			const TransitionMilestone *milestone = milestone_of(tps);
@@ -788,10 +789,9 @@ GravWaveCalculator::add_noise_curves(GravWaveSpectrum &sp) const
 }
 
 double
-GravWaveCalculator::get_RH(const double& betaH) const
+GravWaveCalculator::get_RH(const double& betaH, const double& vw, const double& cs) const
 {
 	constexpr double f_perc = 0.28957;
-	const double cs = std::sqrt(1./3.);
 	return std::cbrt(8 * M_PI / f_perc) * std::max(vw, cs) / betaH;
 }
 
@@ -882,6 +882,9 @@ double
 GravWaveCalculator::get_sound_wave_N(const std::array<double, 2>& peak_freqs) const
 {
 	auto [f_sw_1, f_sw_2] = peak_freqs;
+	if (std::isinf(f_sw_2)) {
+		return 0.;
+	}
 	const double N_num = f_sw_1 * (f_sw_1*f_sw_1*f_sw_1*f_sw_1 + f_sw_2*f_sw_2*f_sw_2*f_sw_2);
 	const double N_den = f_sw_2*f_sw_2*f_sw_2 * (std::sqrt(2)*f_sw_1*f_sw_1 - 2.*f_sw_1*f_sw_2 + std::sqrt(2)*f_sw_2*f_sw_2);
 	const double N = 4./M_PI * N_num/N_den;

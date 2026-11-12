@@ -32,8 +32,13 @@ template <typename T>
 std::ostream &operator<<(std::ostream &o, std::vector<T> v) {
   o << std::boolalpha;
   o << "[";
-  std::copy(v.begin(), v.end(), std::ostream_iterator<T>(o, ", "));
-  o << "\b\b]";
+  for (size_t i = 0; i < v.size(); ++i) {
+    if (i > 0) {
+      o << ", ";
+    }
+    o << v[i];
+  }
+  o << "]";
   return o;
 }
 

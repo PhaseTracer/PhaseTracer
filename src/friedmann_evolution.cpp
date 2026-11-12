@@ -27,6 +27,7 @@ namespace PhaseTracer {
     FriedmannEvolution::solve()
     {
         solved = false;
+        early_exit = false;
 
         if (!decay_rate.is_calculated()){decay_rate.calculate();}
         if (!eos.is_calculated()){eos.calculate();}
@@ -196,6 +197,16 @@ namespace PhaseTracer {
     }
 
     const double
+    FriedmannEvolution::get_false_vacuum_fraction_deriv(const double& T_false) const
+    {
+        require_solved("get_false_vacuum_fraction_deriv");
+        double log_I_3, dlog_I_3, d2log_I_3;
+        alglib::spline1ddiff(log_I_3_spline, T_false, log_I_3, dlog_I_3, d2log_I_3);
+        const double I_3 = std::exp(log_I_3);
+        return get_d_false_vacuum_fraction_from_I3(I_3, I_3 * dlog_I_3);
+    }
+
+    const double
     FriedmannEvolution::get_nucleation_rate(const double& T_false) const
     {
         require_solved("get_nucleation_rate");
@@ -238,6 +249,11 @@ namespace PhaseTracer {
             }
             return dtdT;
         };
+
+        if(t_max <= 0.0)
+        {
+            throw std::logic_error("FriedmannEvolution::get_t requires solve() to be called first");
+        }
 
         if(T_false >= t_max) { return 0.0; }
 

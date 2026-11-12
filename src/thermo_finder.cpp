@@ -205,21 +205,21 @@ namespace PhaseTracer {
         {
             dest = src;
             dest.set_print_setting(print_setting);
-            add_thermal_parameter_values(dest, decay_rate, eos, fe);
         };
 
         record(output.onset, fe.onset_milestone, onset_print_setting);
         record(output.completion, fe.completion_milestone, completion_print_setting);
         record(output.nucleation, fe.nucleation_milestone, nucleation_print_setting);
+        record(output.percolation, fe.percolation_milestone, percolation_print_setting);
 
-        output.percolation = fe.percolation_milestone;
-        output.percolation.set_print_setting(percolation_print_setting);
+
+        double percolation_vw = vw;
 
         if(update_percolation_temperature && output.percolation.status == MilestoneStatus::YES)
         {
             try
             {
-                revise_percolation_temperature(output.percolation, eos, fe);
+                percolation_vw = revise_percolation_temperature(output.percolation, eos, fe);
             } catch (const std::exception& e) 
             {
                 LOG(debug) << "Error updating percolation temperature: " << e.what();
@@ -237,7 +237,10 @@ namespace PhaseTracer {
             add_reheating_temperature(output.percolation, fe);
         }
 
-        add_thermal_parameter_values(output.percolation, decay_rate, eos, fe);
+        add_thermal_parameter_values(output.onset, decay_rate, eos, fe, vw);
+        add_thermal_parameter_values(output.completion, decay_rate, eos, fe, vw);
+        add_thermal_parameter_values(output.nucleation, decay_rate, eos, fe, vw);
+        add_thermal_parameter_values(output.percolation, decay_rate, eos, fe, percolation_vw);
 
         output.nucleation_history = fe.nucleation_history;
         fill_nucleation_history(output.nucleation_history, output.percolation, output.nucleation, decay_rate, fe);
@@ -257,7 +260,7 @@ namespace PhaseTracer {
 
         for(double tt = t_min; tt < t_max; tt += dt)
         {
-            double dtdT, dt, H, action, gamma, vext, pf, nt, Rs, Rbar;
+            double dtdT, dt, H, action, gamma, vext, pf, dpf, nt, Rs, Rbar;
 
             try {
                 dtdT = fe.get_time_temperature_false(tt);
@@ -266,6 +269,7 @@ namespace PhaseTracer {
                 action = decay_rate.get_action(tt)/tt;
                 gamma = decay_rate.get_gamma(tt);
                 pf = fe.get_false_vacuum_fraction(tt);
+                dpf = fe.get_false_vacuum_fraction_deriv(tt);
                 vext = -log(pf);
                 nt =  fe.get_nucleation_rate(tt);
                 Rs = 1/std::cbrt(nt) * H;
@@ -286,6 +290,7 @@ namespace PhaseTracer {
             profile_out.false_vacuum_decay_rate.push_back(gamma);
             profile_out.extended_volume.push_back(vext);
             profile_out.false_vacuum_fraction.push_back(pf);
+            profile_out.d_false_vacuum_fraction.push_back(dpf);
             profile_out.nucleation_rate.push_back(nt);
             profile_out.mean_bubble_separation.push_back(Rs);
             profile_out.mean_bubble_radius.push_back(Rbar);
@@ -299,7 +304,8 @@ namespace PhaseTracer {
         TransitionMilestone& milestone, 
         const FalseVacuumDecayRate& decay_rate,
         const EquationOfState& eos, 
-        FriedmannEvolution& tm)
+        FriedmannEvolution& tm,
+        double wall_speed)
     {
         if(milestone.status == MilestoneStatus::YES)
         {
@@ -341,7 +347,7 @@ namespace PhaseTracer {
                 milestone.Rbar = get_Rbar(temp, tm) * milestone.H;
             });
 
-            try_set("betaH_eff", [&]{ milestone.betaH_eff = get_betaH_eff(vw, milestone.cs_plus, milestone.Rs); });
+            try_set("betaH_eff", [&]{ milestone.betaH_eff = get_betaH_eff(wall_speed, milestone.cs_plus, milestone.Rs); });
             try_set("dt", [&]{ milestone.dt = get_dt(temp, tm) * milestone.H; });
         }
     }
@@ -544,7 +550,7 @@ namespace PhaseTracer {
         return vw;
     }
 
-    const void
+    double
     ThermoFinder::revise_percolation_temperature(TransitionMilestone& percolation, const EquationOfState& eos, const FriedmannEvolution& tm)
     {
         const double vw_initial = vw;
@@ -588,7 +594,7 @@ namespace PhaseTracer {
         LOG(debug) << "Final values after iteration: [vw, Tp] = [" << vw_updated << ", " << percolation_temp_updated << "]\n";
 
         percolation.temperature = percolation_temp_updated;
-        set_vw(vw_updated);
+        return vw_updated;
     }
 
     std::ostream &operator<<(std::ostream &o, const ThermoFinder &a)

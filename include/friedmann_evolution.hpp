@@ -231,6 +231,14 @@ public :
     const double get_false_vacuum_fraction(const double& T_false) const;
 
     /**
+     * @brief Computes the temperature derivative of the false vacuum fraction, dP_f/dT_false.
+     * @param T_false The false vacuum temperature at which to compute the derivative.
+     * @return dP_f/dT_false, from the derivative of the I_3 spline.
+     * @note Requires the Friedmann system to be solved.
+     */
+    const double get_false_vacuum_fraction_deriv(const double& T_false) const;
+
+    /**
      * @brief Computes the nucleation rate at the specified false vacuum temperature.
      * @param T_false The false vacuum temperature at which to compute the false vacuum fraction.
      * @return The nucleation rate at the specified false vacuum temperature.

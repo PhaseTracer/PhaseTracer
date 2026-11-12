@@ -39,7 +39,7 @@ template <typename T>
 std::vector<T> cumulative_trapezoidal_integration(const std::vector<T> &values) {
   std::vector<T> integration_result;
   T sum = T(0);
-  for (size_t i = 0; i < values.size() - 1; ++i) {
+  for (size_t i = 0; i + 1 < values.size(); ++i) {
     sum += (values[i] + values[i + 1]) / 2.0;
     integration_result.push_back(sum);
   }

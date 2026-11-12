@@ -88,19 +88,19 @@ enum NucleationType
 struct TransitionMilestone
 {
     /** @brief Type of the milestone. */
-    MilestoneType type;
+    MilestoneType type = MilestoneType::PERCOLATION;
 
     /** @brief Status of the milestone. */
-    MilestoneStatus status;
+    MilestoneStatus status = MilestoneStatus::ERR;
 
     /** @brief Type of nucleation. */
     NucleationType nucleation_type = NucleationType::EXPONENTIAL;
     /** @brief Temperature of the milestone. */
-    double temperature;
-    /** @brief Reheating temperature, if applicable. */
-    double reheating_temperature;
+    double temperature = 0.0;
+    /** @brief Reheating temperature, if applicable (NaN until computed). */
+    double reheating_temperature = std::numeric_limits<double>::quiet_NaN();
     /** @brief Bubble wall velocity. */
-    double vw = std::numeric_limits<double>::quiet_NaN();;
+    double vw = std::numeric_limits<double>::quiet_NaN();
     /** @brief Transition strength. */
     double alpha = std::numeric_limits<double>::quiet_NaN();
     /** @brief Transition strength with consistent true and false vacuum temps. */
@@ -214,8 +214,7 @@ private:
 
 public:
     TransitionMilestone() = default;
-    TransitionMilestone(const MilestoneType& type_in)
-    : type(type_in), status(MilestoneStatus::ERR), temperature(0.0) {}
+    TransitionMilestone(const MilestoneType& type_in) : type(type_in) {}
 
     /** @brief Pretty print the milestone. */
     friend std::ostream &operator<<(std::ostream& o, const TransitionMilestone &milestone) 
