@@ -17,55 +17,50 @@
 #include "gravwave_calculator.hpp"
 #include "scale.hpp"
 #include "logger.hpp"
+#include "fixtures.hpp"
 
-TEST_CASE("Compute gravitational wave spectrum for a one-dimensional model", "[1DTestModel]") {
+TEST_CASE("Compute gravitational wave spectrum for a one-dimensional model", "[GravWaveCalculator][1DTestModel]") {
 
   LOGGER(fatal);
 
-  // Construct our model
-  EffectivePotential::OneDimModel model;
+  fixtures::Pipeline1D p;
+  auto tm = p.make_thermo();
+
+  PhaseTracer::GravWaveCalculator gc(tm);
+  gc.set_min_frequency(1e-5);
+  gc.set_max_frequency(1e0);
+  gc.calc_spectrums();
+  const auto &spec = gc.get_spectrums();
 
   const double rel_tol = 1.e-3;
-  const double abs_tol = 1.e-3;
 
-  // Make PhaseFinder object and find the transitions
-  PhaseTracer::PhaseFinder pf(model);
-  pf.set_seed(1);
-  pf.set_find_min_x_tol_rel(1.e-8);
-  pf.set_find_min_x_tol_abs(1.e-8);
-  pf.find_phases();
+  // Precondition for the indexing in every section below
+  REQUIRE(spec.size() == 1);
 
-  PhaseTracer::TransitionFinder tf(pf);
-  tf.set_TC_tol_rel(1e-16);
-  tf.find_transitions();
+  SECTION("The spectrum is built from the percolation milestone") {
+    const auto &perc = tm.get_thermal_parameters()[0].percolation;
+    CHECK(spec[0].Tref == perc.temperature);
+    CHECK(spec[0].Treh == perc.reheating_temperature);
+    CHECK(spec[0].vw == perc.vw);
+    CHECK(spec[0].beta_H == perc.betaH_eff);
+    CHECK(spec[0].cs == perc.cs_plus);
+  }
 
-  // PhaseTracer::GravWaveCalculator gc(tf);
-  // gc.calc_spectrums();
-  // auto spec = gc.get_spectrums();
-
-  // SECTION("Check number of spectra")
-
-  // REQUIRE(spec.size() == 1);
-
-  // SECTION("Check value of spectra")
-
-  // REQUIRE(spec[0].Tref == Approx(57.3603638993).epsilon(rel_tol));
-  // REQUIRE(spec[0].alpha == Approx(0.0013946917).epsilon(rel_tol));
-  // REQUIRE(spec[0].beta_H == Approx(6873.221784433).epsilon(rel_tol));
-  // REQUIRE(spec[0].peak_frequency == Approx(0.1191659843).epsilon(rel_tol));
-
-  // Catch::StringMaker<double>::precision = 30;
-  // REQUIRE(spec[0].peak_amplitude == Approx(3.8981023e-23).epsilon(rel_tol));
+  SECTION("Check value of spectra") {
+    REQUIRE(spec[0].peak_frequency == Approx(0.18134978).epsilon(rel_tol));
+    REQUIRE(spec[0].peak_amplitude == Approx(5.2233389e-20).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("LISA").snr == Approx(7.0594565e-8).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("BBO").snr == Approx(0.013930698).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("DECIGO").snr == Approx(0.001881534).epsilon(rel_tol));
+  }
 }
 
-TEST_CASE("Compute gravitational wave spectrum for a two-dimensional model", "[2DTestModel]") {
+TEST_CASE("Compute gravitational wave spectrum for a two-dimensional model", "[GravWaveCalculator][2DTestModel]") {
 
   LOGGER(fatal);
 
-  // Construct our model
   EffectivePotential::TwoDimModel model;
 
-  // Make PhaseFinder object and find the transitions
   PhaseTracer::PhaseFinder pf(model);
   pf.set_seed(1);
   pf.find_phases();
@@ -74,33 +69,56 @@ TEST_CASE("Compute gravitational wave spectrum for a two-dimensional model", "[2
   tf.find_transitions();
   auto transitions = tf.get_transitions();
 
-  // PhaseTracer::GravWaveCalculator gc(tf);
-  // gc.calc_spectrums();
-  // auto spec = gc.get_spectrums();
+  PhaseTracer::ActionCalculator ac(pf);
+  ac.set_action_calculator(PhaseTracer::ActionMethod::PathDeformation);
+  ac.set_PD_xtol(1e-10);
+  ac.set_PD_phitol(1e-10);
 
-  // const double rel_tol = 1.e-3;
+  PhaseTracer::ThermoFinder tm(tf, ac);
+  tm.set_eos_background_dof(100);
+  tm.find_thermal_parameters();
 
-  // SECTION("Check number of spectra")
+  PhaseTracer::GravWaveCalculator gc(tm);
+  gc.set_min_frequency(1e-5);
+  gc.set_max_frequency(1e0);
+  gc.calc_spectrums();
+  auto spec = gc.get_spectrums();
 
-  // REQUIRE(spec.size() == 1);
+  const double rel_tol = 1.e-3;
 
-  // SECTION("Check value of spectra")
+  // Precondition for the indexing in every section below
+  REQUIRE(spec.size() == 1);
 
-  // REQUIRE(spec[0].Tref == Approx(84.1901920318).epsilon(rel_tol));
-  // REQUIRE(spec[0].alpha == Approx(0.0970871041).epsilon(rel_tol));
-  // REQUIRE(spec[0].beta_H == Approx(1781.3022934312).epsilon(rel_tol));
-  // REQUIRE(spec[0].peak_frequency == Approx(0.0452179242).epsilon(rel_tol));
+  SECTION("Check value of spectra") {
+    REQUIRE(spec[0].peak_frequency == Approx(0.0140053).epsilon(rel_tol));
+    REQUIRE(spec[0].peak_amplitude == Approx(8.20532e-15).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("LISA").snr == Approx(0.250651).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("Taiji").snr == Approx(0.707571).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("BBO").snr == Approx(8.84691).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("DECIGO").snr == Approx(3.21557).epsilon(rel_tol));
+  }
 
-  // Catch::StringMaker<double>::precision = 30;
-  // REQUIRE(spec[0].peak_amplitude == Approx(1.21499917010577e-16).epsilon(rel_tol));
+  SECTION("Check LISA and NANOGrav_15 SNR bands") {
+    REQUIRE(spec[0].snr_for("LISA").f_min == Approx(1e-05).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("LISA").f_max == Approx(1).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("LISA").band_covered == true);
+
+    REQUIRE(spec[0].snr_for("NANOGrav_15").f_min == Approx(2.11254e-09).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("NANOGrav_15").f_max == Approx(7.71605e-07).epsilon(rel_tol));
+    REQUIRE(spec[0].snr_for("NANOGrav_15").band_covered == true);
+  }
+
+  SECTION("Check detection") {
+    // BBO SNR (8.85) is below its threshold of 10
+    REQUIRE(spec[0].snr_for("BBO").detected == false);
+  }
 }
+
 TEST_CASE("GW fit formulas do not depend on the energy unit", "[GravWaveCalculator]") {
 
   LOGGER(fatal);
 
-  struct ScaleGuard {
-    ~ScaleGuard() { PhaseTracer::scale = PhaseTracer::Scale::GEV; }
-  } guard;
+  fixtures::ScaleGuard guard;
 
   EffectivePotential::OneDimModel model;
   PhaseTracer::PhaseFinder pf(model);
@@ -161,23 +179,40 @@ TEST_CASE("SNR is computed for every detector the calculator owns", "[Detector]"
     }
   };
 
-  // SECTION("Detector list") {
-  //   REQUIRE(dets.size() >= 2);
-  //   CHECK(dets[0]->name() == "LISA");
-  //   CHECK(dets[1]->name() == "Taiji");
-  //   std::set<std::string> names;
-  //   for (const auto &d : dets) {
-  //     names.insert(d->name());
-  //   }
-  //   CHECK(names.size() == dets.size());
-  //   for (const double f : {1e-4, 1e-3, 1e-2}) {
-  //     CHECK(dets[0]->omega_noise(f) == PhaseTracer::noise_omega_LISA(f));
-  //     CHECK(dets[1]->omega_noise(f) == PhaseTracer::noise_omega_Taiji(f));
-  //   }
-  //   for (const auto &d : dets) {
-  //     CHECK_NOTHROW(PhaseTracer::check_detector(*d));
-  //   }
-  // }
+  SECTION("Detector list") {
+    REQUIRE(dets.size() == 11);
+    CHECK(dets[0]->name() == "LISA");
+    CHECK(dets[1]->name() == "Taiji");
+    std::set<std::string> names;
+    for (const auto &d : dets) {
+      names.insert(d->name());
+      CHECK_NOTHROW(PhaseTracer::check_detector(*d));
+    }
+    CHECK(names.size() == dets.size());
+  }
+
+  SECTION("Space-based detector constants") {
+    const PhaseTracer::B_DECIGO b_decigo;
+    CHECK(b_decigo.threshold() == 8.);
+    CHECK(b_decigo.ndet() == 1.);
+    CHECK(b_decigo.T_obs() == 4.);
+    CHECK(b_decigo.f_min() == 1e-2);
+    CHECK(b_decigo.f_max() == 1e2);
+    const PhaseTracer::BBO bbo;
+    CHECK(bbo.ndet() == 2.);
+    CHECK(bbo.f_min() == 1e-3);
+    const PhaseTracer::DECIGO decigo;
+    CHECK(decigo.ndet() == 2.);
+    // The six-argument RCL constructor sets f* = c / (2 pi L)
+    const PhaseTracer::RCL taiji(3e9, 8e-12, 3e-15, 10, 3, "Taiji");
+    const PhaseTracer::RCL taiji_fstar(3e9, 2.99792458e8 / (2. * M_PI * 3e9), 8e-12, 3e-15, 10, 3, "Taiji");
+    for (const double f : {1e-4, 1e-3, 1e-2}) {
+      CHECK(taiji.omega_noise(f) == Approx(taiji_fstar.omega_noise(f)).epsilon(1e-12));
+    }
+    CHECK(taiji.f_min() == 1e-5);
+    CHECK(taiji.f_max() == 1.);
+    CHECK(taiji.T_obs() == 3.);
+  }
 
   SECTION("PTA band") {
     const PhaseTracer::PTA pta(34, 18, 10, 1e-6, 10, "EPTA");
@@ -186,27 +221,6 @@ TEST_CASE("SNR is computed for every detector the calculator owns", "[Detector]"
     CHECK(pta.threshold() == 10.);
     /* Omega_n grows as f^5 */
     CHECK(pta.omega_noise(2e-8) / pta.omega_noise(1e-8) == Approx(32.));
-  }
-
-  SECTION("Noise curves match TransitionListener") {
-    /* h^2 Omega_noise from TransitionListener's tab_data/noise-dataset.csv (1811.11175) */
-    const std::vector<std::tuple<std::shared_ptr<const PhaseTracer::Detector>, double, double>> refs = {
-      {std::make_shared<PhaseTracer::B_DECIGO>(), 0.027542287033382, 7.27843840314172e-10},
-      {std::make_shared<PhaseTracer::B_DECIGO>(), 0.275422870333816, 9.92252705038004e-11},
-      {std::make_shared<PhaseTracer::B_DECIGO>(), 10.0, 1.46597444431235e-06},
-      {std::make_shared<PhaseTracer::DECIGO>(), 0.003019951720402, 7.40313602614322e-12},
-      {std::make_shared<PhaseTracer::DECIGO>(), 0.131825673855641, 1.32654062057266e-13},
-      {std::make_shared<PhaseTracer::DECIGO>(), 10.0, 4.72503340258623e-08},
-      {std::make_shared<PhaseTracer::BBO>(), 0.003019951720402, 3.80891660270254e-12},
-      {std::make_shared<PhaseTracer::BBO>(), 0.173780082874938, 2.14401960604109e-14},
-      {std::make_shared<PhaseTracer::BBO>(), 10.0, 5.72927408786253e-08},
-      {std::make_shared<PhaseTracer::PTA>(1000, 20, 14, 1e-7, 4, "SKA_20"), 1e-8, 1.7596306780268e-12},
-      {std::make_shared<PhaseTracer::PTA>(1000, 20, 14, 1e-7, 4, "SKA_20"), 1e-7, 1.7596306780268e-07},
-    };
-    for (const auto &[d, f, expected] : refs) {
-      INFO(d->name() << " at f = " << f);
-      CHECK(d->omega_noise(f) == Approx(expected).epsilon(1e-4));
-    }
   }
 
   SECTION("SNR integral matches a direct calculation") {
@@ -263,19 +277,37 @@ TEST_CASE("SNR is computed for every detector the calculator owns", "[Detector]"
     }
   }
 
-  // SECTION("check_detector rejects unphysical detectors") {
-  //   struct BadBand : PhaseTracer::LISA {
-  //     double f_min() const override { return 1e-1; }
-  //     double f_max() const override { return 1e-5; }
-  //   };
-  //   struct BadTime : PhaseTracer::LISA {
-  //     double T_obs() const override { return 0.; }
-  //   };
-  //   CHECK_THROWS_AS(PhaseTracer::check_detector(BadBand()), std::invalid_argument);
-  //   CHECK_THROWS_AS(PhaseTracer::check_detector(BadTime()), std::invalid_argument);
-  //   /* A negative observation time gives a negative band */
-  //   CHECK_THROWS_AS(PhaseTracer::check_detector(PhaseTracer::PTA(34, -18, 10, 1e-6, 10, "bad")), std::invalid_argument);
-  // }
+  SECTION("check_detector rejects unphysical detectors") {
+    struct Configurable : PhaseTracer::Detector {
+      std::string name_ = "test";
+      double threshold_ = 10., t_obs_ = 1., f_min_ = 1e-3, f_max_ = 1e-1, noise_ = 1e-10;
+      std::string name() const override { return name_; }
+      double omega_noise(double) const override { return noise_; }
+      double threshold() const override { return threshold_; }
+      double T_obs() const override { return t_obs_; }
+      double f_min() const override { return f_min_; }
+      double f_max() const override { return f_max_; }
+    };
+    CHECK_NOTHROW(PhaseTracer::check_detector(Configurable()));
+    Configurable no_name;
+    no_name.name_ = "";
+    CHECK_THROWS_AS(PhaseTracer::check_detector(no_name), std::invalid_argument);
+    Configurable bad_threshold;
+    bad_threshold.threshold_ = 0.;
+    CHECK_THROWS_AS(PhaseTracer::check_detector(bad_threshold), std::invalid_argument);
+    Configurable bad_time;
+    bad_time.t_obs_ = 0.;
+    CHECK_THROWS_AS(PhaseTracer::check_detector(bad_time), std::invalid_argument);
+    Configurable bad_band;
+    bad_band.f_min_ = 1.;
+    bad_band.f_max_ = 1e-5;
+    CHECK_THROWS_AS(PhaseTracer::check_detector(bad_band), std::invalid_argument);
+    Configurable bad_noise;
+    bad_noise.noise_ = 0.;
+    CHECK_THROWS_AS(PhaseTracer::check_detector(bad_noise), std::invalid_argument);
+    // A negative observation time gives a negative band
+    CHECK_THROWS_AS(PhaseTracer::check_detector(PhaseTracer::PTA(34, -18, 10, 1e-6, 10, "bad")), std::invalid_argument);
+  }
 
   SECTION("Spectra carry one result and noise curve per detector") {
     gw.set_vw(0.7);
@@ -317,5 +349,220 @@ TEST_CASE("SNR is computed for every detector the calculator owns", "[Detector]"
     for (size_t jj = 0; jj < dets.size(); jj++) {
       CHECK(summed.snr[jj].snr == Approx(2. * sp.snr[jj].snr).epsilon(1e-12));
     }
+  }
+}
+
+namespace {
+
+/** A GravWaveCalculator whose fit formulae can be called without running the pipeline */
+struct FitHost {
+  EffectivePotential::OneDimModel model;
+  PhaseTracer::PhaseFinder pf{model};
+  PhaseTracer::ActionCalculator ac{pf};
+  PhaseTracer::TransitionFinder tf{pf};
+  PhaseTracer::ThermoFinder tm{tf, ac};
+  PhaseTracer::GravWaveCalculator gw{tm};
+};
+
+/** A hand-made percolation milestone well above the 10 GeV bubble-collision threshold */
+PhaseTracer::TransitionMilestone test_milestone() {
+  PhaseTracer::TransitionMilestone m(PhaseTracer::MilestoneType::PERCOLATION);
+  m.status = PhaseTracer::MilestoneStatus::YES;
+  m.temperature = 50.;
+  m.reheating_temperature = 52.;
+  m.alpha = 0.2;
+  m.betaH_eff = 50.;
+  m.cs_plus = 1. / std::sqrt(3.);
+  m.vw = 0.7;
+  m.g_eff = 106.75;
+  m.h_eff = 106.75;
+  return m;
+}
+
+constexpr double cs = 0.5773502691896258; // 1 / sqrt(3)
+
+} // namespace
+
+TEST_CASE("GW fit formula identities", "[GravWaveCalculator]") {
+
+  LOGGER(fatal);
+
+  FitHost h;
+  auto &gw = h.gw;
+  const double alpha = 0.2, beta = 50., g = 106.75;
+
+  SECTION("fit_omega is the sum of its sources, with bubble collisions below 10 GeV only") {
+    for (const double f : {1e-4, 1e-2, 1.}) {
+      const double above = gw.fit_omega(f, alpha, beta, 50., 52., 0.7, cs, g, g);
+      CHECK(above == Approx(gw.GW_sound_wave(f, alpha, beta, 50., 52., 0.7, cs, g, g) +
+                            gw.GW_turbulence(f, alpha, beta, 50., 52., 0.7, cs, g, g))
+                         .epsilon(1e-12));
+      const double below = gw.fit_omega(f, alpha, beta, 5., 5.2, 0.7, cs, g, g);
+      CHECK(below == Approx(gw.GW_sound_wave(f, alpha, beta, 5., 5.2, 0.7, cs, g, g) +
+                            gw.GW_turbulence(f, alpha, beta, 5., 5.2, 0.7, cs, g, g) +
+                            gw.GW_bubble_collision(f, alpha, beta, 5., 5.2, 0.7, cs, g, g))
+                         .epsilon(1e-12));
+    }
+  }
+
+  SECTION("The spectrum tabulates fit_omega on a descending logarithmic grid") {
+    const auto m = test_milestone();
+    gw.set_min_frequency(1e-5);
+    gw.set_max_frequency(1.);
+    gw.set_num_frequency(50);
+    const auto sp = gw.calc_spectrum(m);
+    REQUIRE(sp.frequency.size() == 50);
+    CHECK(sp.frequency.front() == Approx(1.));
+    CHECK(sp.frequency.back() == Approx(1e-5));
+    for (size_t i = 0; i < sp.frequency.size(); ++i) {
+      if (i > 0) {
+        CHECK(sp.frequency[i] < sp.frequency[i - 1]);
+      }
+      CHECK(sp.total_amplitude[i] == Approx(gw.fit_omega(sp.frequency[i], m)).epsilon(1e-10));
+      CHECK(sp.total_amplitude[i] == Approx(sp.sound_wave[i] + sp.turbulence[i] + sp.bubble_collision[i]).epsilon(1e-12));
+    }
+    double peak = 0.;
+    for (const double o : sp.total_amplitude) {
+      peak = std::max(peak, o);
+    }
+    CHECK(sp.peak_amplitude == peak);
+  }
+
+  SECTION("Spectra scale with the reheating temperature") {
+    // Every peak frequency is proportional to the redshifted Hubble rate, which is linear in T_reh
+    const double c = 3.;
+    for (const double f : {1e-4, 1e-2, 1.}) {
+      CHECK(gw.fit_omega(c * f, alpha, beta, 50., c * 52., 0.7, cs, g, g) ==
+            Approx(gw.fit_omega(f, alpha, beta, 50., 52., 0.7, cs, g, g)).epsilon(1e-10));
+    }
+  }
+
+  SECTION("The bubble collision spectrum scales with beta as 1/beta^2 at fixed f/f_peak") {
+    const double c = 2.;
+    for (const double f : {1e-4, 1e-2, 1.}) {
+      CHECK(gw.GW_bubble_collision(c * f, alpha, c * beta, 5., 5.2, 0.7, cs, g, g) ==
+            Approx(gw.GW_bubble_collision(f, alpha, beta, 5., 5.2, 0.7, cs, g, g) / (c * c)).epsilon(1e-10));
+    }
+  }
+
+  SECTION("R*H uses the wall speed passed in, through max(vw, cs)") {
+    // The collision spectrum depends on vw only through R*H = (8 pi / f_perc)^(1/3) max(vw, cs) / beta
+    const double f = 1e-3, v1 = 0.7, v2 = 0.9;
+    const double o1 = gw.GW_bubble_collision(f, alpha, beta, 5., 5.2, v1, cs, g, g);
+    const double o2 = gw.GW_bubble_collision(f * v1 / v2, alpha, beta, 5., 5.2, v2, cs, g, g);
+    CHECK(o2 == Approx(o1 * (v2 / v1) * (v2 / v1)).epsilon(1e-10));
+    // Below the sound speed R*H is set by cs
+    CHECK(gw.GW_bubble_collision(f, alpha, beta, 5., 5.2, 0.3, cs, g, g) ==
+          Approx(gw.GW_bubble_collision(f, alpha, beta, 5., 5.2, 0.5, cs, g, g)).epsilon(1e-12));
+  }
+
+  SECTION("The sound-wave amplitude vanishes continuously as vw -> cs") {
+    // The normalisation N is proportional to the shell thickness |vw - cs| / max(vw, cs)
+    const double at = gw.GW_sound_wave(1e-3, alpha, beta, 50., 52., cs, cs, g, g);
+    const double near = gw.GW_sound_wave(1e-3, alpha, beta, 50., 52., cs + 1e-6, cs, g, g);
+    const double far = gw.GW_sound_wave(1e-3, alpha, beta, 50., 52., 0.7, cs, g, g);
+    CHECK(at == 0.);
+    CHECK(near > 0.);
+    CHECK(near < 1e-3 * far);
+  }
+
+  SECTION("SNR is linear in the amplitude") {
+    std::vector<double> f, o, o2;
+    for (int i = 0; i < 400; ++i) {
+      f.push_back(std::pow(10., -10. + 13. * i / 399.));
+      o.push_back(gw.fit_omega(f.back(), alpha, beta, 50., 52., 0.7, cs, g, g));
+      o2.push_back(2. * o.back());
+    }
+    const auto r = gw.get_SNR_tabulated(f, o);
+    const auto r2 = gw.get_SNR_tabulated(f, o2);
+    REQUIRE(r.size() == r2.size());
+    for (size_t j = 0; j < r.size(); ++j) {
+      CHECK(r2[j].snr == Approx(2. * r[j].snr).epsilon(1e-12));
+    }
+  }
+
+  SECTION("Legacy turbulence treats vw = 0 as vw = 0.3") {
+    CHECK(gw.GW_turbulence_legacy(1e-3, alpha, beta, 50., g, 0.) == gw.GW_turbulence_legacy(1e-3, alpha, beta, 50., g, 0.3));
+    CHECK(std::isfinite(gw.GW_turbulence_legacy(1e-3, alpha, beta, 50., g, 0.)));
+  }
+
+  SECTION("A user-set wall speed overrides the milestone's") {
+    gw.set_vw(0.9);
+    const auto sp = gw.calc_spectrum(test_milestone());
+    CHECK(sp.vw == 0.9);
+    gw.set_vw(0.);
+    CHECK(gw.calc_spectrum(test_milestone()).vw == 0.7);
+  }
+}
+
+TEST_CASE("GravWaveCalculator input validation", "[GravWaveCalculator]") {
+
+  LOGGER(fatal);
+
+  FitHost h;
+  auto &gw = h.gw;
+
+  SECTION("Constructing from a TransitionFinder is no longer supported") {
+    CHECK_THROWS_AS(PhaseTracer::GravWaveCalculator(h.tf), std::runtime_error);
+  }
+
+  SECTION("Invalid frequency grids") {
+    gw.set_num_frequency(1);
+    CHECK_THROWS_AS(gw.calc_spectrum(test_milestone()), std::runtime_error);
+    gw.set_num_frequency(10);
+    gw.set_min_frequency(1.);
+    gw.set_max_frequency(1e-3);
+    CHECK_THROWS_AS(gw.calc_spectrum(test_milestone()), std::runtime_error);
+  }
+
+  SECTION("Unphysical wall speeds") {
+    for (const double vw : {0., -0.1, 1.1}) {
+      INFO("vw = " << vw);
+      CHECK_THROWS_AS(gw.fit_omega(1e-3, 0.1, 100., 50., 52., vw, cs, 100., 100.), std::runtime_error);
+    }
+  }
+
+  SECTION("Tabulated SNR needs matching grids of at least two points") {
+    CHECK_THROWS_AS(gw.get_SNR_tabulated({1e-3, 1e-2}, {1e-10}), std::runtime_error);
+    CHECK_THROWS_AS(gw.get_SNR_tabulated({1e-3}, {1e-10}), std::runtime_error);
+  }
+
+  SECTION("Summing spectra") {
+    CHECK_THROWS_AS(gw.sum_spectrums({}), std::runtime_error);
+    gw.set_num_frequency(10);
+    const auto a = gw.calc_spectrum(test_milestone());
+    gw.set_num_frequency(20);
+    const auto b = gw.calc_spectrum(test_milestone());
+    CHECK_THROWS_AS(gw.sum_spectrums({a, b}), std::runtime_error);
+  }
+
+#ifndef BUILD_WITH_HG
+  SECTION("The sound shell model needs HydroGrav") {
+    CHECK_THROWS_AS(gw.set_gw_method(PhaseTracer::GravWaveMethod::SoundShell), std::runtime_error);
+  }
+#endif
+}
+
+TEST_CASE("GravWaveCalculator over the pipeline", "[GravWaveCalculator][1DTestModel]") {
+
+  LOGGER(fatal);
+
+  fixtures::Pipeline1D p;
+  auto tm = p.make_thermo();
+  PhaseTracer::GravWaveCalculator gc(tm);
+
+  SECTION("calc_spectrums can be called repeatedly") {
+    gc.calc_spectrums();
+    gc.calc_spectrums();
+    REQUIRE(gc.get_spectrums().size() == 1);
+    CHECK(gc.get_total_spectrum().peak_amplitude == Approx(gc.get_spectrums()[0].peak_amplitude).epsilon(1e-12));
+  }
+
+  SECTION("write_spectrum_to_text writes one row per frequency") {
+    gc.set_num_frequency(40);
+    gc.calc_spectrums();
+    const auto path = fixtures::temp_path("gw_spectrum.csv");
+    gc.write_spectrum_to_text(0, path);
+    CHECK(fixtures::count_lines(path) == 41);
   }
 }

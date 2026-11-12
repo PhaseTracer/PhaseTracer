@@ -30,7 +30,7 @@ std::vector<double> tadpole_result(bool use_covariant_gauge,
   return {mh_out, ms_out};
 }
 
-TEST_CASE("Z2 scalar singlet massses from tadpoles", "[TadpoleSolver]") {
+TEST_CASE("Z2 scalar singlet massses from tadpoles", "[Misc][TadpoleSolver]") {
   LOGGER(fatal);
 
   SECTION("covariant gauge") {

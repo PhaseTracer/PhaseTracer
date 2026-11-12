@@ -51,7 +51,7 @@ std::vector<double> h_bar_expansion(bool use_covariant_gauge, double xi) {
   return {gamma, TC};
 }
 
-TEST_CASE("h-bar expansion method", "[HBarExpansion]") {
+TEST_CASE("h-bar expansion method", "[Misc][HBarExpansion]") {
   LOGGER(fatal);
 
   SECTION("covariant gauge") {

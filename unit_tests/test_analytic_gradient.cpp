@@ -30,7 +30,7 @@ constexpr double gradient_noise_floor = 1.e-3;
 
 } // namespace
 
-TEST_CASE("Analytic gradient matches finite differences", "[xSM_MSbar][gradient]") {
+TEST_CASE("Analytic gradient matches finite differences", "[Misc][xSM_MSbar][gradient]") {
   LOGGER(fatal);
 
   auto model = make_model();
@@ -77,7 +77,7 @@ TEST_CASE("Analytic gradient matches finite differences", "[xSM_MSbar][gradient]
   }
 }
 
-TEST_CASE("Analytic and finite-difference gradients are selectable", "[xSM_MSbar][gradient]") {
+TEST_CASE("Analytic and finite-difference gradients are selectable", "[Misc][xSM_MSbar][gradient]") {
   LOGGER(fatal);
 
   auto model = make_model();
@@ -98,7 +98,7 @@ TEST_CASE("Analytic and finite-difference gradients are selectable", "[xSM_MSbar
   CHECK((on - off).norm() / off.norm() == Approx(0.).margin(1.e-4));
 }
 
-TEST_CASE("Covariant gauge falls back to finite differences", "[xSM_MSbar][gradient]") {
+TEST_CASE("Covariant gauge falls back to finite differences", "[Misc][xSM_MSbar][gradient]") {
   LOGGER(fatal);
 
   // The covariant-gauge branch clamps its discriminant, so the gradient is

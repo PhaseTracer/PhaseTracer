@@ -128,7 +128,7 @@ get_results(
 
     PhaseTracer::GravWaveCalculator gw(tm);
     try {
-        double vw = tm.get_vw();
+        double vw = tps[0].percolation.vw;
         configure_grav_wave_calculator(gw, vw);
     } catch (...) {
         return Results(-6, lambda3);
