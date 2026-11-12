@@ -552,7 +552,7 @@ GravWaveCalculator::SNR_in(const Detector &d, const std::vector<double> &f_asc, 
 	r.band_covered = f_asc.front() <= d.f_min() * (1 + 1e-9) && f_asc.back() >= d.f_max() * (1 - 1e-9);
 
 	if (!r.band_covered) 
-	{
+	{ 
 		LOG(warning) << "Spectrum covers [" << f_asc.front() << ", " << f_asc.back()
 					<< "] Hz but the " << d.name() << " SNR band is [" << d.f_min() << ", " << d.f_max()
 					<< "] Hz. The SNR is integrated over the overlap only, so it is a lower bound.";

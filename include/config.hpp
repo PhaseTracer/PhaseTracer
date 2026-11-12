@@ -155,7 +155,7 @@ struct ThermoFinderConfig
 
     PrintSettings onset_print_setting = PrintSettings::MINIMAL;
     PrintSettings percolation_print_setting = PrintSettings::STANDARD;
-    PrintSettings nucleation_print_setting = PrintSettings::STANDARD;
+    PrintSettings nucleation_print_setting = PrintSettings::MINIMAL;
     PrintSettings completion_print_setting = PrintSettings::MINIMAL;
 
     bool update_percolation_temperature = true;

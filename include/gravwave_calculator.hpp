@@ -168,12 +168,6 @@ struct GravWaveSpectrum
 	friend std::ostream &operator<<(std::ostream &o, const GravWaveSpectrum &a) {
 		o << "=== gravitational wave spectrum generated at T = " << a.Tref << " " << PhaseTracer::scale.name() << " ===" << "\n"
 		<< "method = " << to_string(a.method) << "\n"
-		<< "vw = " << a.vw << "\n"
-		<< "alpha = " << a.alpha << "\n";
-		if (a.method == GravWaveMethod::SoundShell && !std::isnan(a.alpha_fit)) {
-		o << "alpha for fit-formula contributions = " << a.alpha_fit << "\n";
-		}
-		o << "beta over H = " << a.beta_H << "\n"
 		<< "peak frequency = " << a.peak_frequency << "\n"
 		<< "peak amplitude = " << a.peak_amplitude << "\n"
 		<< "SNR results:" << "\n";

@@ -28,27 +28,27 @@ int main(int argc, char *argv[]) {
 
   // Make ActionCalculator object
   PhaseTracer::ActionCalculator ac(pf);
+  ac.set_action_calculator(PhaseTracer::ActionMethod::PathDeformation);
+  ac.set_PD_xtol(1e-10);
+  ac.set_PD_phitol(1e-10);
 
   // Make TransitionFinder object and find the transitions
-  PhaseTracer::TransitionFinder tf(pf, ac);
+  PhaseTracer::TransitionFinder tf(pf);
   tf.find_transitions();
   std::cout << tf;
 
-  // // Make GravWaveCalculator object
-  // PhaseTracer::GravWaveCalculator gc(tf);
-  // gc.set_T_threshold_bubble_collision(1e10);
+  // Make ThermoFinder object and find thermal parameters
+  PhaseTracer::ThermoFinder tm(tf, ac);
+  tm.set_eos_background_dof(100);
+  tm.find_thermal_parameters();
+  std::cout << tm;
 
-  // const auto sps = gc.calc_spectrums();
-  // for (size_t ii = 0; ii < sps.size(); ii++) {
-  //   std::cout << sps[ii];
-  //   if (debug_mode) {
-  //     gc.write_spectrum_to_text(sps[ii], "GW_spectrum_1D_test_model" + std::to_string(ii) + ".txt");
-  //   }
-  // }
-
-  // if (debug_mode) {
-  //   PhaseTracer::spectrum_plotter(gc, "1D_test");
-  // }
+  // Make GravWaveCalculator object and find spectra
+  PhaseTracer::GravWaveCalculator gc(tm);
+  gc.set_min_frequency(1e-5);
+  gc.set_max_frequency(1e0);
+  gc.calc_spectrums();
+  std::cout << gc;
 
   return 0;
 }

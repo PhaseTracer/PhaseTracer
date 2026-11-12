@@ -37,9 +37,17 @@ int main(int argc, char *argv[]) {
   tf.find_transitions();
   std::cout << tf;
 
+  // Make ThermoFinder object and find thermal parameters
   PhaseTracer::ThermoFinder tm(tf, ac);
   tm.set_eos_background_dof(100);
   tm.find_thermal_parameters();
   std::cout << tm;
+
+  // Make GravWaveCalculator object and find spectra
+  PhaseTracer::GravWaveCalculator gc(tm);
+  gc.set_min_frequency(1e-5);
+  gc.set_max_frequency(1e0);
+  gc.calc_spectrums();
+  std::cout << gc;
 
 }
