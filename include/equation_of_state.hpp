@@ -35,78 +35,6 @@ namespace PhaseTracer {
 
 class EquationOfState 
 {
-private:
-    class EquationOfStateInPhase
-    {
-    private:
-        /** Reference to phase for EoS calculations */
-        const Phase& phase;
-
-        /** Thermodynamic quantities and splines */
-        std::vector<double> potential_values;
-        std::vector<double> temperature_values;
-        alglib::spline1dinterpolant potential_spline;
-        std::vector<double> temperature;
-        std::vector<double> pressure;
-        std::vector<double> entropy;
-        std::vector<double> energy;
-        std::vector<double> enthalpy;
-
-        /** Temperature range and other parameters */
-        double t_min, t_max;
-        int n_temp;
-        double background_dof;
-        double energy_norm;
-
-    public:
-        
-        /** Thermodynamic splines */
-        alglib::spline1dinterpolant pressure_spline;
-        alglib::spline1dinterpolant energy_spline;
-        alglib::spline1dinterpolant enthalpy_spline;
-        alglib::spline1dinterpolant entropy_spline;
-
-        /** @brief Returns the potential spline for this phase. */
-        const alglib::spline1dinterpolant& get_potential_spline() const { return potential_spline; }
-
-        EquationOfStateInPhase(const Phase& phase_in, int n_temp_in, double background_dof_in, double energy_norm_in = 0.0) :
-        phase(phase_in),
-        potential_values(phase_in.V),
-        temperature_values(phase_in.T),
-        t_min(phase_in.T.front()),
-        t_max(phase_in.T.back()),
-        n_temp(n_temp_in),
-        background_dof(background_dof_in),
-        energy_norm(energy_norm_in)
-        {
-            alglib::real_1d_array t, v;
-            v.setcontent(potential_values.size(), potential_values.data());
-            t.setcontent(temperature_values.size(), temperature_values.data());
-            alglib::spline1dbuildcubic(t, v, this->potential_spline);
-
-            temperature.resize(n_temp);
-            double dT = std::abs(t_max - t_min) / (n_temp - 1);
-            for (int i = 0; i < n_temp; ++i) 
-            {
-                temperature[i] = t_min + i * dT;
-            }
-
-            if (abs(temperature.front() - t_min) > 1e-6 || abs(temperature.back() - t_max) > 1e-6) {
-                throw std::runtime_error("Temperature vector does not match phase temperature bounds.");
-            }
-
-            if (temperature.size() != n_temp) {
-                throw std::runtime_error("Temperature vector size does not match n_temp.");
-            }
-
-            get_thermodynamic_splines();
-        }
-
-        /** @brief Creates splines for the EoS */
-        void get_thermodynamic_splines();
-
-    }; // class EquationOfStateInPhase
-
 public:
 
     // TODO is this needed?
@@ -129,7 +57,7 @@ public:
     }
 
     /**
-     * @brief Builds the pressure, energy, enthalpy and entropy splines in both phases, along with the potential splines.
+     * @brief Builds a cubic spline of the potential V(T) along each phase.
      */
     void calculate();
 
@@ -347,20 +275,32 @@ private :
     PROPERTY(double, t_min_true, 0.0);
     PROPERTY(double, t_max_true, 0.0);
 
-    /** Splines for the potential and equation of state */
+    /** Cubic splines of the potential along each phase, from which the equation of state follows */
     alglib::spline1dinterpolant false_potential_spline;
     alglib::spline1dinterpolant true_potential_spline;
-    alglib::spline1dinterpolant p_plus_spline;
-    alglib::spline1dinterpolant p_minus_spline;
-    alglib::spline1dinterpolant e_plus_spline;
-    alglib::spline1dinterpolant e_minus_spline;
-    alglib::spline1dinterpolant w_plus_spline;
-    alglib::spline1dinterpolant w_minus_spline;
-    alglib::spline1dinterpolant s_plus_spline;
-    alglib::spline1dinterpolant s_minus_spline;
+
+    /** Background radiation coefficient a = g pi^2 / 90 and energy normalisation, fixed by calculate() */
+    double radiation_coefficient = 0.0;
+    double normalisation = 0.0;
 
     /** Set by calculate() once the splines are built */
     bool calculated = false;
+
+    /** Thermodynamic quantities in one phase at one temperature */
+    struct Thermodynamics {
+        double pressure, energy, enthalpy, entropy;
+        double energy_deriv, energy_double_deriv;     // de/dT, d2e/dT2
+        double pressure_deriv, pressure_double_deriv; // dp/dT = s, d2p/dT2
+    };
+
+    /** Evaluates the thermodynamics from a potential spline valid on [lo, hi] */
+    Thermodynamics thermodynamics(const alglib::spline1dinterpolant& potential_spline, double T, double lo, double hi) const;
+
+    /** Builds a cubic spline of V(T) through the points of a phase */
+    static alglib::spline1dinterpolant build_potential_spline(const Phase& phase);
+
+    /** Sound speed from the thermodynamics, with a warning when it is not real */
+    static double sound_speed(const Thermodynamics& th, double T, const char* phase);
 
     /** Finds the normalisation from the zero-temp true vacuum energy */
     double find_normalisation(Phase true_vacuum);
@@ -411,7 +351,7 @@ private :
         }
     }
 
-    /** Number of spline evaluations for building the splines */
+    /** Number of temperatures written by write() */
     PROPERTY(int, n_temp, 200);
 
     /** Background degrees of freedom */

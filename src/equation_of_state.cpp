@@ -15,8 +15,10 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // ====================================================================
 
-#include <cmath>
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cmath>
 #include "logger.hpp"
 #include "equation_of_state.hpp"
 
@@ -32,6 +34,17 @@ namespace PhaseTracer {
         }
     }
 
+    alglib::spline1dinterpolant
+    EquationOfState::build_potential_spline(const Phase& phase)
+    {
+        alglib::real_1d_array t, v;
+        t.setcontent(phase.T.size(), phase.T.data());
+        v.setcontent(phase.V.size(), phase.V.data());
+        alglib::spline1dinterpolant spline;
+        alglib::spline1dbuildcubic(t, v, spline);
+        return spline;
+    }
+
     void
     EquationOfState::calculate()
     {
@@ -42,77 +55,58 @@ namespace PhaseTracer {
             throw std::invalid_argument("EquationOfState n_temp must be at least 2");
         }
 
-        const double norm = energy_norm.value_or(find_normalisation(transition.true_phase));
-        LOG(debug) << "Energy normalization set to " << norm;
-
-        EquationOfStateInPhase eos_plus(transition.false_phase, n_temp, background_dof, norm);
-        EquationOfStateInPhase eos_minus(transition.true_phase, n_temp, background_dof, norm);
-
-        p_plus_spline = eos_plus.pressure_spline;
-        p_minus_spline = eos_minus.pressure_spline;
-        false_potential_spline = eos_plus.get_potential_spline();
-        true_potential_spline = eos_minus.get_potential_spline();
-        e_plus_spline = eos_plus.energy_spline;
-        e_minus_spline = eos_minus.energy_spline;
-        w_plus_spline = eos_plus.enthalpy_spline;
-        w_minus_spline = eos_minus.enthalpy_spline;
-        s_plus_spline = eos_plus.entropy_spline;
-        s_minus_spline = eos_minus.entropy_spline;
+        false_potential_spline = build_potential_spline(transition.false_phase);
+        true_potential_spline = build_potential_spline(transition.true_phase);
+        radiation_coefficient = background_dof * M_PI * M_PI / 90.0;
+        normalisation = energy_norm.value_or(find_normalisation(transition.true_phase));
+        LOG(debug) << "Energy normalization set to " << normalisation;
 
         calculated = true;
     }
 
-    void
-    EquationOfState::EquationOfStateInPhase::get_thermodynamic_splines()
+    EquationOfState::Thermodynamics
+    EquationOfState::thermodynamics(const alglib::spline1dinterpolant& potential_spline, double T, double lo, double hi) const
     {
-        pressure.resize(n_temp);
-        energy.resize(n_temp);
-        enthalpy.resize(n_temp);
-        entropy.resize(n_temp);
+        const auto [V, dV, ddV] = eval_potential_spline(potential_spline, T);
 
-        for (int i = 0; i < n_temp; ++i) 
+        // d3V/dT3 is piecewise constant on a cubic spline: take a central difference of d2V/dT2 inside [lo, hi]
+        const double h = 1e-4 * std::max(std::abs(T), 1.0);
+        const double T_up = std::min(T + h, hi);
+        const double T_down = std::max(T - h, lo);
+        const double dddV = (eval_potential_spline(potential_spline, T_up)[2] - eval_potential_spline(potential_spline, T_down)[2]) / (T_up - T_down);
+
+        const double a = radiation_coefficient;
+        const double T2 = T * T;
+        const double T3 = T2 * T;
+        const double T4 = T2 * T2;
+
+        Thermodynamics th;
+        th.pressure = a * T4 - V + normalisation;
+        th.energy = 3.0 * a * T4 + V - T * dV - normalisation;
+        th.enthalpy = 4.0 * a * T4 - T * dV;
+        th.entropy = 4.0 * a * T3 - dV;
+        th.pressure_deriv = th.entropy;
+        th.pressure_double_deriv = 12.0 * a * T2 - ddV;
+        th.energy_deriv = 12.0 * a * T3 - T * ddV;
+        th.energy_double_deriv = 36.0 * a * T2 - ddV - T * dddV;
+        return th;
+    }
+
+    double
+    EquationOfState::sound_speed(const Thermodynamics& th, double T, const char* phase)
+    {
+        const double cs_sq = th.pressure_deriv / th.energy_deriv;
+        if (!(cs_sq > 0.0))
         {
-            double temp = temperature[i];
-            double v, dvdT, ddvdT;
-            try {
-                alglib::spline1ddiff(this->potential_spline, temp, v, dvdT, ddvdT);
-            } catch (const std::exception& e) {
-                LOG(error) << "Error in spline1ddiff: " << e.what() << "for temperature " << temp << " in phase key " << phase.key;
-                continue;
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true))
+            {
+                LOG(warning) << "EquationOfState: sound speed squared " << cs_sq << " is not positive in the " << phase
+                             << " phase at T = " << T << " (dp/dT = " << th.pressure_deriv << ", de/dT = " << th.energy_deriv
+                             << "); further warnings suppressed";
             }
-
-            double temp2 = temp * temp;
-            double temp4 = temp2 * temp2;
-            double background_pressure = background_dof * M_PI * M_PI / 90.0 * temp4;
-
-            pressure[i] = background_pressure - v + energy_norm;
-            energy[i] = 3.0 * background_pressure + v - temp * dvdT - energy_norm;
-            enthalpy[i] = 4.0 * background_pressure - temp * dvdT;
-            entropy[i] = (temp != 0.0) ? 4.0 * background_pressure / temp - dvdT : 0.0;
         }
-
-        alglib::real_1d_array t_array, p_array, e_array, w_array, s_array;
-        t_array.setcontent(n_temp, temperature.data());
-        p_array.setcontent(n_temp, pressure.data());
-        e_array.setcontent(n_temp, energy.data());
-        w_array.setcontent(n_temp, enthalpy.data());
-        s_array.setcontent(n_temp, entropy.data());
-
-        try {
-            // must refine end bounds to ensure monotonicity of e(T) and p(T)
-            alglib::spline1dbuildmonotone(t_array, p_array, this->pressure_spline);
-            alglib::spline1dbuildmonotone(t_array, e_array, this->energy_spline);
-            alglib::spline1dbuildmonotone(t_array, w_array, this->enthalpy_spline);
-            alglib::spline1dbuildmonotone(t_array, s_array, this->entropy_spline);
-            LOG(debug) << "EquationOfStateInPhase splines built for phase key " << phase.key
-                       << " with T range [" << temperature.front() << ", " << temperature.back() << "]";
-        } catch (const std::exception& e) {
-            LOG(error) << "Error in spline1dbuildmonotone: " << e.what() << " for phase key " << phase.key;
-            throw std::runtime_error("Failed to build thermodynamic splines");
-        } catch (...) {
-            LOG(error) << "Unknown error in get_thermodynamic_splines for phase key " << phase.key;
-            throw;
-        }
+        return std::sqrt(cs_sq);
     }
 
     double
@@ -148,255 +142,183 @@ namespace PhaseTracer {
     }
 
     std::pair<double, double>
-    EquationOfState::get_energy(double T)  const
+    EquationOfState::get_energy(double T) const
     {
         check_range_both(T, "get_energy");
-        double e_plus = alglib::spline1dcalc(this->e_plus_spline, T);
-        double e_minus = alglib::spline1dcalc(this->e_minus_spline, T);
-        return {e_plus, e_minus};
+        return {get_energy_plus(T), get_energy_minus(T)};
     }
 
     std::pair<double, double>
-    EquationOfState::get_pressure(double T)  const
+    EquationOfState::get_pressure(double T) const
     {
         check_range_both(T, "get_pressure");
-        double p_plus = alglib::spline1dcalc(this->p_plus_spline, T);
-        double p_minus = alglib::spline1dcalc(this->p_minus_spline, T);
-        return {p_plus, p_minus};
+        return {get_pressure_plus(T), get_pressure_minus(T)};
     }
 
     std::pair<double, double>
-    EquationOfState::get_enthalpy(double T)  const
+    EquationOfState::get_enthalpy(double T) const
     {
         check_range_both(T, "get_enthalpy");
-        double w_plus = alglib::spline1dcalc(this->w_plus_spline, T);
-        double w_minus = alglib::spline1dcalc(this->w_minus_spline, T);
-        return {w_plus, w_minus};
+        return {get_enthalpy_plus(T), get_enthalpy_minus(T)};
     }
 
     std::pair<double, double>
-    EquationOfState::get_entropy(double T)  const
+    EquationOfState::get_entropy(double T) const
     {
         check_range_both(T, "get_entropy");
-        double s_plus = alglib::spline1dcalc(this->s_plus_spline, T);
-        double s_minus = alglib::spline1dcalc(this->s_minus_spline, T);
-        return {s_plus, s_minus};
+        return {get_entropy_plus(T), get_entropy_minus(T)};
     }
 
     std::pair<std::vector<double>, std::vector<double>>
-    EquationOfState::get_energy_derivs(double T)  const
+    EquationOfState::get_energy_derivs(double T) const
     {
         check_range_both(T, "get_energy_derivs");
-
-        double e_plus, de_plus, dde_plus;
-        double e_minus, de_minus, dde_minus;
-
-        alglib::spline1ddiff(this->e_plus_spline, T, e_plus, de_plus, dde_plus);
-        alglib::spline1ddiff(this->e_minus_spline, T, e_minus, de_minus, dde_minus);
-
-        return {{e_plus, de_plus, dde_plus}, {e_minus, de_minus, dde_minus}};
+        return {get_energy_derivs_plus(T), get_energy_derivs_minus(T)};
     }
 
     std::pair<std::vector<double>, std::vector<double>>
     EquationOfState::get_pressure_derivs(double T) const
     {
         check_range_both(T, "get_pressure_derivs");
-
-        double p_plus, dp_plus, ddp_plus;
-        double p_minus, dp_minus, ddp_minus;
-
-        alglib::spline1ddiff(this->p_plus_spline, T, p_plus, dp_plus, ddp_plus);
-        alglib::spline1ddiff(this->p_minus_spline, T, p_minus, dp_minus, ddp_minus);
-
-        return {{p_plus, dp_plus, ddp_plus}, {p_minus, dp_minus, ddp_minus}};
+        return {get_pressure_derivs_plus(T), get_pressure_derivs_minus(T)};
     }
 
     std::pair<double, double>
-    EquationOfState::get_sound_speed(double T)  const
+    EquationOfState::get_sound_speed(double T) const
     {
         check_range_both(T, "get_sound_speed");
-        double dp_plus = get_pressure_derivs(T).first[1];
-        double de_plus = get_energy_derivs(T).first[1];
-        double dp_minus = get_pressure_derivs(T).second[1];
-        double de_minus = get_energy_derivs(T).second[1];
-        
-        double sound_speed_plus = std::sqrt(dp_plus / de_plus);
-        double sound_speed_minus = std::sqrt(dp_minus / de_minus);
-
-        return {sound_speed_plus, sound_speed_minus};
+        return {get_sound_speed_plus(T), get_sound_speed_minus(T)};
     }
 
     std::pair<double, double>
-    EquationOfState::get_theta(double T, bool use_munu)  const
+    EquationOfState::get_theta(double T, bool use_munu) const
     {
-        // TODO add theta_bag and theta_munu
         check_range_both(T, "get_theta");
-        double e_plus = alglib::spline1dcalc(this->e_plus_spline, T);
-        double p_plus = alglib::spline1dcalc(this->p_plus_spline, T);
-        double e_minus = alglib::spline1dcalc(this->e_minus_spline, T);
-        double p_minus = alglib::spline1dcalc(this->p_minus_spline, T);
+        const auto plus = thermodynamics(false_potential_spline, T, t_min_false, t_max_false);
+        const auto minus = thermodynamics(true_potential_spline, T, t_min_true, t_max_true);
 
-        if(use_munu)
-        {
-            double cs_minus = get_sound_speed_minus(T);
-
-            double nu = 1 + 1/(cs_minus*cs_minus);
-            double theta_plus = (e_plus - (nu - 1) * p_plus) / 4.0;
-            double theta_minus = (e_minus - (nu - 1) * p_minus) / 4.0;
-
-            return {theta_plus, theta_minus};
-        }
-        
-        double theta_plus = (e_plus - 3.0 * p_plus) / 4.0;
-        double theta_minus = (e_minus - 3.0 * p_minus) / 4.0;
-        return {theta_plus, theta_minus};
+        const double nu_minus_one = use_munu ? 1.0 / std::pow(sound_speed(minus, T, "true"), 2) : 3.0;
+        return {(plus.energy - nu_minus_one * plus.pressure) / 4.0, (minus.energy - nu_minus_one * minus.pressure) / 4.0};
     }
 
     double
     EquationOfState::get_energy_plus(double T) const
     {
         check_range_false(T, "get_energy_plus");
-        return alglib::spline1dcalc(this->e_plus_spline, T);
+        return thermodynamics(false_potential_spline, T, t_min_false, t_max_false).energy;
     }
 
     double
     EquationOfState::get_energy_minus(double T) const
     {
         check_range_true(T, "get_energy_minus");
-        return alglib::spline1dcalc(this->e_minus_spline, T);
+        return thermodynamics(true_potential_spline, T, t_min_true, t_max_true).energy;
     }
 
     double
     EquationOfState::get_pressure_plus(double T) const
     {
         check_range_false(T, "get_pressure_plus");
-        return alglib::spline1dcalc(this->p_plus_spline, T);
+        return thermodynamics(false_potential_spline, T, t_min_false, t_max_false).pressure;
     }
 
     double
     EquationOfState::get_pressure_minus(double T) const
     {
         check_range_true(T, "get_pressure_minus");
-        return alglib::spline1dcalc(this->p_minus_spline, T);
+        return thermodynamics(true_potential_spline, T, t_min_true, t_max_true).pressure;
     }
 
     double
     EquationOfState::get_enthalpy_plus(double T) const
     {
         check_range_false(T, "get_enthalpy_plus");
-        return alglib::spline1dcalc(this->w_plus_spline, T);
+        return thermodynamics(false_potential_spline, T, t_min_false, t_max_false).enthalpy;
     }
 
     double
     EquationOfState::get_enthalpy_minus(double T) const
     {
         check_range_true(T, "get_enthalpy_minus");
-        return alglib::spline1dcalc(this->w_minus_spline, T);
+        return thermodynamics(true_potential_spline, T, t_min_true, t_max_true).enthalpy;
     }
 
     double
     EquationOfState::get_entropy_plus(double T) const
     {
         check_range_false(T, "get_entropy_plus");
-        return alglib::spline1dcalc(this->s_plus_spline, T);
+        return thermodynamics(false_potential_spline, T, t_min_false, t_max_false).entropy;
     }
 
     double
     EquationOfState::get_entropy_minus(double T) const
     {
         check_range_true(T, "get_entropy_minus");
-        return alglib::spline1dcalc(this->s_minus_spline, T);
+        return thermodynamics(true_potential_spline, T, t_min_true, t_max_true).entropy;
     }
 
     std::vector<double>
     EquationOfState::get_energy_derivs_plus(double T) const
     {
         check_range_false(T, "get_energy_derivs_plus");
-        double e, de, dde;
-        alglib::spline1ddiff(this->e_plus_spline, T, e, de, dde);
-        return {e, de, dde};
+        const auto th = thermodynamics(false_potential_spline, T, t_min_false, t_max_false);
+        return {th.energy, th.energy_deriv, th.energy_double_deriv};
     }
 
     std::vector<double>
     EquationOfState::get_energy_derivs_minus(double T) const
     {
         check_range_true(T, "get_energy_derivs_minus");
-        double e, de, dde;
-        alglib::spline1ddiff(this->e_minus_spline, T, e, de, dde);
-        return {e, de, dde};
+        const auto th = thermodynamics(true_potential_spline, T, t_min_true, t_max_true);
+        return {th.energy, th.energy_deriv, th.energy_double_deriv};
     }
 
     std::vector<double>
     EquationOfState::get_pressure_derivs_plus(double T) const
     {
         check_range_false(T, "get_pressure_derivs_plus");
-        double p, dp, ddp;
-        alglib::spline1ddiff(this->p_plus_spline, T, p, dp, ddp);
-        return {p, dp, ddp};
+        const auto th = thermodynamics(false_potential_spline, T, t_min_false, t_max_false);
+        return {th.pressure, th.pressure_deriv, th.pressure_double_deriv};
     }
 
     std::vector<double>
     EquationOfState::get_pressure_derivs_minus(double T) const
     {
         check_range_true(T, "get_pressure_derivs_minus");
-        double p, dp, ddp;
-        alglib::spline1ddiff(this->p_minus_spline, T, p, dp, ddp);
-        return {p, dp, ddp};
+        const auto th = thermodynamics(true_potential_spline, T, t_min_true, t_max_true);
+        return {th.pressure, th.pressure_deriv, th.pressure_double_deriv};
     }
 
     double
     EquationOfState::get_sound_speed_plus(double T) const
     {
         check_range_false(T, "get_sound_speed_plus");
-        double dp = get_pressure_derivs_plus(T)[1];
-        double de = get_energy_derivs_plus(T)[1];
-        return std::sqrt(dp / de);
+        return sound_speed(thermodynamics(false_potential_spline, T, t_min_false, t_max_false), T, "false");
     }
 
     double
     EquationOfState::get_sound_speed_minus(double T) const
     {
         check_range_true(T, "get_sound_speed_minus");
-        double dp = get_pressure_derivs_minus(T)[1];
-        double de = get_energy_derivs_minus(T)[1];
-        return std::sqrt(dp / de);
+        return sound_speed(thermodynamics(true_potential_spline, T, t_min_true, t_max_true), T, "true");
     }
 
     double
     EquationOfState::get_theta_plus(double T, bool use_munu) const
     {
         check_range_false(T, "get_theta_plus");
-
-        if(use_munu)
-        {
-            double cs_plus = get_sound_speed_plus(T);
-            double nu = 1 + 1/(cs_plus*cs_plus);
-            double e = alglib::spline1dcalc(this->e_plus_spline, T);
-            double p = alglib::spline1dcalc(this->p_plus_spline, T);
-            return (e - (nu - 1) * p) / 4.0;
-        }
-        double e = alglib::spline1dcalc(this->e_plus_spline, T);
-        double p = alglib::spline1dcalc(this->p_plus_spline, T);
-        return (e - 3.0 * p) / 4.0;
+        const auto th = thermodynamics(false_potential_spline, T, t_min_false, t_max_false);
+        const double nu_minus_one = use_munu ? 1.0 / std::pow(sound_speed(th, T, "false"), 2) : 3.0;
+        return (th.energy - nu_minus_one * th.pressure) / 4.0;
     }
 
     double
     EquationOfState::get_theta_minus(double T, bool use_munu) const
     {
         check_range_true(T, "get_theta_minus");
-
-        if(use_munu)
-        {
-            double cs_minus = get_sound_speed_minus(T);
-            double nu = 1 + 1/(cs_minus*cs_minus);
-            double e = alglib::spline1dcalc(this->e_minus_spline, T);
-            double p = alglib::spline1dcalc(this->p_minus_spline, T);
-            return (e - (nu - 1) * p) / 4.0;
-        }
-
-        double e = alglib::spline1dcalc(this->e_minus_spline, T);
-        double p = alglib::spline1dcalc(this->p_minus_spline, T);
-        return (e - 3.0 * p) / 4.0;
+        const auto th = thermodynamics(true_potential_spline, T, t_min_true, t_max_true);
+        const double nu_minus_one = use_munu ? 1.0 / std::pow(sound_speed(th, T, "true"), 2) : 3.0;
+        return (th.energy - nu_minus_one * th.pressure) / 4.0;
     }
 
     void
