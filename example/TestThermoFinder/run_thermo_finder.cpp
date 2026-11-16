@@ -124,6 +124,10 @@ int main(int argc, char* argv[]) {
     thermo_finder.set_percolation_target(0.71); // etc. for other milestones
 
     /*
+        ThermoFinder also its own settings, which are listed in the manual.
+    */
+
+    /*
         The calculation of thermal parameters is computationally expensive. We 
         recommend screening transitions before running. We provide two default 
         validation methods. 
@@ -171,14 +175,25 @@ int main(int argc, char* argv[]) {
     /*
         A given set of ThermalParameters contains a wealth of information,
         including the four transition milestones: onset, nucleation, percolation,
-        and completion. Each milestone comes equiped with a full set of thermal
-        parameters, but often only the percolation is of use. As such, the user
-        can suppress printing the extra information by adjusting the print 
-        settings. MINIMAL only prints the milestone temperature and status (ie 
+        and completion, where each contains a full set of thermal parameters.
+
+        To avoid too much information, we provide a class-wide print setting,
+        default_print_setting, which by default is set to LEGACY. This only 
+        prints each reference temperature, as well as the thermal parameters
+        used in the GW calculation. To access the full print output, this should
+        be changed to STANDARD. This instead prints each milestone individually,
+        and all of its thermal parameters.
+        
+        Each milestone then has its own print setting to modify this extended
+        output. MINIMAL only prints the milestone temperature and status (ie 
         whether it occurs), whereas STANDARD includes alpha, beta, Rs, and vw.
         VERBOSE extends this to the full set of ThermalParameters the class 
         calculates.
+
+        We recommend sticking to the LEGACY output, but feel free to experiment
+        below.
     */
+    thermo_finder.set_default_print_style(PhaseTracer::PrintSettings::LEGACY);
     thermo_finder.set_onset_print_setting(PhaseTracer::PrintSettings::MINIMAL);
     thermo_finder.set_nucleation_print_setting(PhaseTracer::PrintSettings::MINIMAL);
     thermo_finder.set_percolation_print_setting(PhaseTracer::PrintSettings::VERBOSE);

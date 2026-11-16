@@ -147,7 +147,7 @@ int main(int argc, char* argv[]) {
         Once this is solved, we can access the solution to the F-JMAK
         equations (called system).
     */
-    friedmann_evolution.system.write("example/TestThermalParameters/data/friedmann_system.csv");
+    friedmann_evolution.system.write("example/TestThermoFinder/data/friedmann_system.csv");
 
     /*
         FriedmannEvolution is primarily used as a tool for the ThermoFinder 
