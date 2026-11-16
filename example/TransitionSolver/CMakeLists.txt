@@ -1,0 +1,5 @@
+add_executable(run_ToyModel run_ToyModel.cpp)
+add_executable(run_RSS run_RSS.cpp)
+add_executable(run_supercool run_supercool.cpp)
+add_executable(run_ConcurrentThreePhaseTransition_scaled run_ConcurrentThreePhaseTransition_scaled.cpp)
+add_executable(run_SubcriticalTransitionExample run_SubcriticalTransitionExample.cpp)
