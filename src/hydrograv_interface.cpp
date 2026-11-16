@@ -25,6 +25,7 @@
 #include <string>
 #include "logger.hpp"
 #include "hydrograv_interface.hpp"
+#include "hydrodynamics.hpp"
 #include "scale.hpp"
 
 namespace PhaseTracer {
@@ -173,6 +174,49 @@ fill_spectrum(GravWaveSpectrum &sp, const HydroGrav::Spectrum::PowerSpec &spec_i
 }
 
 } // namespace HydroGravBridge
+
+// ---------------------------------------------------------------- hydrodynamics.hpp
+// Each profile is translated before its PTParams goes out of scope: HydroGrav's FluidProfile
+// keeps a raw pointer to the parameters it was built from.
+
+FluidProfile
+calc_fluid_profile(const ThermalParameterSet &tps, const TransitionMilestone &milestone, double vw,
+                   std::size_t n_points)
+{
+    if (milestone.status != MilestoneStatus::YES)
+    {
+        throw std::invalid_argument("calc_fluid_profile: the milestone was not reached (status is not YES)");
+    }
+    HydroGravBridge::install_logger();
+    const auto pt_params = HydroGravBridge::to_hydrograv_pt_params(tps, milestone, vw < 0 ? -1.0 : vw);
+    const HydroGrav::Hydrodynamics::FluidProfile profile(pt_params, n_points);
+    return HydroGravBridge::to_phasetracer_profile(profile);
+}
+
+FluidProfile
+calc_fluid_profile_bag(double vw, double alpha, double cs_plus_sq, double cs_minus_sq, std::size_t n_points)
+{
+    if (!(vw > 0 && vw < 1))
+    {
+        throw std::invalid_argument("calc_fluid_profile_bag: vw must lie in (0, 1)");
+    }
+    if (!(alpha > 0))
+    {
+        throw std::invalid_argument("calc_fluid_profile_bag: alpha must be positive");
+    }
+    HydroGravBridge::install_logger();
+
+    // The profile depends only on vw, alpha and the sound speeds; the remaining parameters take
+    // HydroGrav's defaults.
+    using Defaults = HydroGrav::PhaseTransition::dflt_PTParams;
+    const HydroGrav::PhaseTransition::Universe universe;
+    const HydroGrav::PhaseTransition::PTParams_Bag pt_params(
+        vw, alpha, Defaults::TN, Defaults::beta, HydroGrav::PhaseTransition::Rs_approx(vw, Defaults::beta),
+        "exp", universe, cs_plus_sq, cs_minus_sq);
+    const HydroGrav::Hydrodynamics::FluidProfile profile(pt_params, n_points);
+    return HydroGravBridge::to_phasetracer_profile(profile);
+}
+
 } // namespace PhaseTracer
 
 #endif // BUILD_WITH_HG

@@ -21,6 +21,8 @@
 #include <iostream>
 #include <random>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -402,11 +404,7 @@ std::vector<GravWaveSpectrum> GravWaveCalculator::calc_spectrums()
 				continue;
 			}
 			if (gw_method == GravWaveMethod::SoundShell) {
-#ifdef BUILD_WITH_HG
-        		spectrums.push_back(calc_spectrum_ssm(tps, *milestone));
-#else
-        		throw std::runtime_error("HydroGrav is not installed.");
-#endif
+				spectrums.push_back(calc_spectrum_ssm(tps, *milestone));
 			} else {
 				spectrums.push_back(calc_spectrum(*milestone));
 			}
@@ -843,7 +841,8 @@ GravWaveCalculator::get_kappa_sw(const double& alpha, const double& vw, const do
 	} else if (v_cj <= vw && vw <= 1.) {
 		return pow(v_cj - 1, 3.) * pow(v_cj, 5. / 2) * pow(vw, -5. / 2) * kappa_c * kappa_d / ((pow(v_cj - 1, 3.) - pow(vw - 1, 3.)) * pow(v_cj, 5. / 2) * kappa_c + pow(vw - 1, 3.) * kappa_d);
 	}
-	throw std::runtime_error("Invalid bubble wall velocity (vw > 1)");
+	throw std::runtime_error("Invalid bubble wall velocity for the sound wave efficiency: vw = "
+	                         + std::to_string(vw) + " (needs 0 < vw <= 1, with cs = " + std::to_string(cs) + ")");
 }
 
 double 
@@ -932,5 +931,14 @@ GravWaveCalculator::doubly_broken_power_law_LISA(
 	const double term2 = std::pow(1 + std::pow(f/f2, a2), (-n2+n3)/a2);
 	return term0 * term1 * term2;
 }
+
+#ifndef BUILD_WITH_HG
+// The sound shell model needs HydroGrav (see gravwave_calculator_hg.cpp)
+GravWaveSpectrum
+GravWaveCalculator::calc_spectrum_ssm(const ThermalParameterSet &, const TransitionMilestone &) const
+{
+	throw std::runtime_error("calc_spectrum_ssm: PhaseTracer was built without HydroGrav (BUILD_WITH_HG=OFF)");
+}
+#endif
 
 } // namespace PhaseTracer

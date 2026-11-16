@@ -44,15 +44,20 @@ GravWaveSpectrum GravWaveCalculator::calc_spectrum_ssm(const ThermalParameterSet
     const auto pt_params = HydroGravBridge::to_hydrograv_pt_params(tps, milestone);
 
     LOG(debug) << "Calculating sound shell spectrum at T = " << milestone.temperature
-              << ", alpha_munu = " << milestone.alpha_munu << ", vw = " << vw;
+              << ", alpha_munu = " << milestone.alpha_munu << ", vw = " << milestone.vw;
 
     const auto kRs_values = logspace(std::log10(min_kRs_value), std::log10(max_kRs_value), n_kRs_value);
     const auto spectrum = HydroGrav::Spectrum::GWSpec(kRs_values, pt_params);
 
     GravWaveSpectrum sp;
     sp.Tref = milestone.temperature;
+    sp.Treh = milestone.reheating_temperature;
     sp.alpha = milestone.alpha_munu;
     sp.beta_H = milestone.betaH;
+    sp.vw = milestone.vw;
+    sp.cs = milestone.cs_plus;
+    sp.g_eff = milestone.g_eff;
+    sp.h_eff = milestone.h_eff;
 
     HydroGravBridge::fill_spectrum(sp, spectrum);
 

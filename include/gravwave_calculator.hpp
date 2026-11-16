@@ -247,6 +247,13 @@ public:
 	/** Calculate GW spectrum for one transition */
 	GravWaveSpectrum calc_spectrum(const TransitionMilestone &milestone);
 
+	/**
+	 * Calculate a GW spectrum for one transition with HydroGrav's sound shell model.
+	 * The spectrum's profile holds the fluid profile it was computed from.
+	 * @throws std::runtime_error if PhaseTracer was built without HydroGrav (see hydrograv_available()).
+	 */
+	GravWaveSpectrum calc_spectrum_ssm(const ThermalParameterSet &tps, const TransitionMilestone &milestone) const;
+
 	/** Calculate GW spectrums for all the transitions */
 	std::vector<GravWaveSpectrum> calc_spectrums();
 	/** Return GW spectrums for all the transitions */
@@ -372,11 +379,6 @@ private:
 
 	/** The milestone of a thermal parameter set selected by default_milestone.*/
 	const TransitionMilestone *milestone_of(const ThermalParameterSet &tps) const;
-
-#ifdef BUILD_WITH_HG
-	/** Calculate a GW spectrum for one transition with HydroGrav's sound shell model */
-	GravWaveSpectrum calc_spectrum_ssm(const ThermalParameterSet &tps, const TransitionMilestone &milestone) const;
-#endif
 
 	/**
 	 * Evaluate the turbulence and bubble collision fits on a spectrum's own

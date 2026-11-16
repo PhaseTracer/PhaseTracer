@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <memory>
 #include <set>
@@ -9,12 +10,14 @@
 #include "models/1D_test_model.hpp"
 #include "models/2D_test_model.hpp"
 #include "models/Z2_scalar_singlet_model.hpp"
+#include "models/xSM_MSbar.hpp"
 #include "phase_finder.hpp"
 #include "transition_finder.hpp"
 #include "action_calculator.hpp"
 #include "thermo_finder.hpp"
 #include "detector.hpp"
 #include "gravwave_calculator.hpp"
+#include "hydrodynamics.hpp"
 #include "scale.hpp"
 #include "logger.hpp"
 #include "fixtures.hpp"
@@ -565,4 +568,108 @@ TEST_CASE("GravWaveCalculator over the pipeline", "[GravWaveCalculator][1DTestMo
     gc.write_spectrum_to_text(0, path);
     CHECK(fixtures::count_lines(path) == 41);
   }
+}
+
+namespace {
+
+/** The xSM benchmark of example/TestHydroGrav: HydroGrav's Veff solver handles it, the toy models it does not */
+EffectivePotential::xSM_MSbar hydrograv_benchmark_model() {
+  auto model = EffectivePotential::xSM_MSbar::from_tadpoles(0.97, 1.0, 125., 100., 1., false, false, true, false, {});
+  model.set_daisy_method(EffectivePotential::DaisyMethod::Parwani);
+  return model;
+}
+
+/** Selects the (0, s) -> (h, 0) transition */
+std::vector<PhaseTracer::Transition> singlet_to_higgs(const std::vector<PhaseTracer::Transition> &input) {
+  std::vector<PhaseTracer::Transition> output;
+  std::copy_if(input.begin(), input.end(), std::back_inserter(output), [](const PhaseTracer::Transition &t) {
+    const auto &tv = t.true_vacuum;
+    const auto &fv = t.false_vacuum;
+    return t.changed[0] && t.changed[1] && std::abs(tv[0]) > 5. && std::abs(tv[1]) < 1e-3 &&
+           std::abs(fv[1]) > 5. && std::abs(fv[0]) < 1e-3;
+  });
+  return output;
+}
+
+} // namespace
+
+TEST_CASE("Fluid profiles and the sound shell model through PhaseTracer", "[GravWaveCalculator][xSM]") {
+
+  LOGGER(fatal);
+
+#ifdef BUILD_WITH_HG
+  CHECK(PhaseTracer::hydrograv_available());
+#else
+  CHECK_FALSE(PhaseTracer::hydrograv_available());
+#endif
+
+  auto model = hydrograv_benchmark_model();
+  PhaseTracer::PhaseFinder pf(model);
+  pf.set_seed(0);
+  pf.set_check_hessian_singular(true);
+  pf.set_check_vacuum_at_high(false);
+  pf.find_phases();
+  PhaseTracer::TransitionFinder tf(pf);
+  tf.find_transitions();
+  PhaseTracer::ActionCalculator ac(pf);
+  ac.set_action_calculator(PhaseTracer::ActionMethod::PathDeformation);
+  ac.set_PD_xtol(1e-8);
+  ac.set_PD_phitol(1e-8);
+  PhaseTracer::ThermoFinder tm(tf, ac);
+  tm.set_transition_filter(singlet_to_higgs);
+  tm.set_action_laurent_tail(true);
+
+  REQUIRE(tm.get_thermal_parameters().size() == 1);
+  const auto &tps = tm.get_thermal_parameters()[0];
+  REQUIRE(tps.percolation.status == PhaseTracer::MilestoneStatus::YES);
+  PhaseTracer::GravWaveCalculator gc(tm);
+
+#ifdef BUILD_WITH_HG
+  SECTION("Fluid profile of a transition matches the sound shell spectrum's") {
+    const auto profile = PhaseTracer::calc_fluid_profile(tps, tps.percolation);
+    REQUIRE_FALSE(profile.empty());
+    CHECK(profile.v.size() == profile.xi.size());
+    CHECK(profile.w.size() == profile.xi.size());
+    CHECK(profile.mode >= 0);
+    CHECK(profile.mode <= 2);
+
+    const auto ssm = gc.calc_spectrum_ssm(tps, tps.percolation);
+    CHECK(ssm.method == PhaseTracer::GravWaveMethod::SoundShell);
+    CHECK(ssm.profile.mode == profile.mode);
+    CHECK(ssm.profile.xi_max == Approx(profile.xi_max).epsilon(1e-10));
+    CHECK(ssm.vw == tps.percolation.vw);
+    CHECK(ssm.Treh == tps.percolation.reheating_temperature);
+  }
+
+  SECTION("A slower wall gives a deflagration") {
+    CHECK(PhaseTracer::calc_fluid_profile(tps, tps.percolation, 0.115339).mode == 0);
+  }
+
+  SECTION("A reached milestone is required") {
+    PhaseTracer::TransitionMilestone missed;
+    CHECK_THROWS_AS(PhaseTracer::calc_fluid_profile(tps, missed), std::invalid_argument);
+  }
+
+  SECTION("Sound shell spectrum with collisions and turbulence is finite") {
+    gc.set_include_col_and_turb_in_ssm(true);
+    const auto ssm = gc.calc_spectrum_ssm(tps, tps.percolation);
+    CHECK(std::isfinite(ssm.peak_amplitude));
+    CHECK(ssm.peak_amplitude > 0);
+    CHECK(std::all_of(ssm.total_amplitude.begin(), ssm.total_amplitude.end(),
+                      [](double a) { return std::isfinite(a); }));
+  }
+
+  SECTION("Bag model profiles") {
+    CHECK(PhaseTracer::calc_fluid_profile_bag(0.3, 0.1).mode == 0);   // deflagration
+    CHECK(PhaseTracer::calc_fluid_profile_bag(0.9, 0.1).mode == 2);   // detonation
+    CHECK_THROWS_AS(PhaseTracer::calc_fluid_profile_bag(1.2, 0.1), std::invalid_argument);
+    CHECK_THROWS_AS(PhaseTracer::calc_fluid_profile_bag(0.5, -0.1), std::invalid_argument);
+  }
+#else
+  SECTION("Without HydroGrav every entry point throws") {
+    CHECK_THROWS_AS(PhaseTracer::calc_fluid_profile(tps, tps.percolation), std::runtime_error);
+    CHECK_THROWS_AS(PhaseTracer::calc_fluid_profile_bag(0.5, 0.1), std::runtime_error);
+    CHECK_THROWS_AS(gc.calc_spectrum_ssm(tps, tps.percolation), std::runtime_error);
+  }
+#endif
 }
