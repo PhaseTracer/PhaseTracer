@@ -68,9 +68,9 @@ private:
 
   /** Set parameters for PathDeformation */
   /** The precision of field values after taking the logarithm */
-  PROPERTY(double, PD_xtol, 1e-4)
+  PROPERTY(double, PD_xtol, 1e-10)
   /** The fractional error tolerance in integration*/
-  PROPERTY(double, PD_phitol, 1e-4)
+  PROPERTY(double, PD_phitol, 1e-10)
   /** The cut off for finding the initial conditions for integration */
   PROPERTY(double, PD_thin_cutoff, .01)
   /** Number of points to return in the profile */

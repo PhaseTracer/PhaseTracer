@@ -233,6 +233,9 @@ public :
     /** @brief Sets the prefactor function for the false vacuum decay rate. */
     void set_prefactor_function(FalseVacuumDecayRate::PrefactorFunction f) { prefactor_function = f; }
 
+    /** @brief The custom prefactor function; empty when the default prefactor is used. */
+    const FalseVacuumDecayRate::PrefactorFunction& get_prefactor_function() const { return prefactor_function; }
+
     /** @brief Indicates whether all transitions have already been calculated. */
     bool calculated_thermal_parameters = false;
 

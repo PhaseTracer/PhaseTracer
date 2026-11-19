@@ -127,8 +127,8 @@ struct ActionCalculatorConfig
     double BP_initial_step_size = 1.e-2;
     double BP_interpolation_points_fraction = 1.0;
 
-    double PD_xtol = 1e-4;
-    double PD_phitol = 1e-4;
+    double PD_xtol = 1e-10;
+    double PD_phitol = 1e-10;
     double PD_thin_cutoff = .01;
     double PD_npoints = 500;
     double PD_rmin = 1e-4;

@@ -50,6 +50,18 @@
 
 namespace PhaseTracer {
 
+/**
+ * @brief The stage objects built by one Runner::run().
+ */
+struct RunStages
+{
+    std::unique_ptr<PhaseFinder> pf;
+    std::unique_ptr<ActionCalculator> ac;
+    std::unique_ptr<TransitionFinder> tf;
+    std::unique_ptr<ThermoFinder> tm;
+    std::unique_ptr<GravWaveCalculator> gw;
+};
+
 class Runner
 {
 public:
@@ -93,6 +105,11 @@ public:
     /** @brief Whether the stage object was constructed in the last run(). */
     bool has(Stage s) const;
 
+    /**
+     * @brief Shared ownership of the last run()'s stage objects.
+     */
+    std::shared_ptr<RunStages> stages() const { return stages_; }
+
     // Results; wrappers for the stage getters, throwing std::logic_error if the stage was not constructed.
     /** @brief PhaseFinder::get_phases() */
     const std::vector<Phase>& get_phases() const { return phase_finder().get_phases(); }
@@ -108,27 +125,41 @@ private:
     Config config_;
     RunStatus status_;
     std::size_t run_id_ = 0;
+    std::shared_ptr<RunStages> stages_ = std::make_shared<RunStages>();
 
-    // Declared in construction order, so they are destroyed in reverse: each stage holds
-    // references or pointers to the ones before it.
-    std::unique_ptr<PhaseFinder> pf_;
-    std::unique_ptr<ActionCalculator> ac_;
-    std::unique_ptr<TransitionFinder> tf_;
-    std::unique_ptr<ThermoFinder> tm_;
-    std::unique_ptr<GravWaveCalculator> gw_;
-
-    /** @brief Destroys every stage object and clears the status. */
+    /** @brief Starts a new, empty bundle of stages and clears the status. */
     void reset();
 
     /** @brief Runs f, turning any exception into a failed status_. Returns false on failure. */
     template <class F>
     bool stage(Stage s, StatusCode fail_code, F&& f);
 
+    /** @brief Records the stage, code, and message provided to the status_ member. */
+    void log_status(Stage s, StatusCode code, std::string message);
+
     /** @brief Records a failed status_ and returns false. */
     bool fail(Stage s, StatusCode code, std::string message);
 
+    /** @brief Records a successful status_ and returns true. */
+    bool pass(Stage s, StatusCode code, std::string message);
+
     /** @brief Whether the last completed stage is the one to stop after. */
     bool done(Stage s) const { return config_.pipeline.stop_after == s; }
+
+    /** @brief Performs the PhaseFinder step of the pipeline */
+    bool run_phase_finder();
+
+    /** @brief Performs the ActionCalculator step of the pipeline */
+    bool run_action_calculator();
+
+    /** @brief Performs the TransitionFinder step of the pipeline */
+    bool run_transition_finder();
+
+    /** @brief Performs the ThermoFinder step of the pipeline */
+    bool run_thermo_finder();
+
+    /** @brief Performs the GravWaveCalculator step of the pipeline */
+    bool run_gravwave_calculator();
 
     /** @brief Returns status_, or throws it as a RunnerError if requested. */
     RunStatus finish();

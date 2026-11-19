@@ -1,3 +1,4 @@
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -67,6 +68,36 @@ TEST_CASE("Runner reproduces the manual pipeline up to TransitionFinder", "[Runn
     REQUIRE(runner.get_transitions().size() == 1);
     CHECK(runner.get_transitions()[0].TC == Approx(TC).epsilon(1.e-8));
   }
+}
+
+TEST_CASE("Stages shared from an earlier run stay valid after run() again", "[Runner]") {
+
+  LOGGER(fatal);
+
+  EffectivePotential::OneDimModel model;
+  PhaseTracer::Runner runner(model, one_dim_config());
+  REQUIRE(runner.run().ok());
+
+  const auto first = runner.stages();
+  REQUIRE(first->pf);
+  REQUIRE(first->tf);
+  CHECK_FALSE(first->tm);
+  CHECK(&runner.phase_finder() == first->pf.get());
+  const auto n_phases = first->pf->get_phases().size();
+  const double TC = first->tf->get_transitions().at(0).TC;
+
+  // an aliasing pointer to one stage keeps the whole bundle alive
+  const std::shared_ptr<PhaseTracer::TransitionFinder> tf(first, first->tf.get());
+
+  REQUIRE(runner.run().ok());
+  const auto second = runner.stages();
+  CHECK(second != first);
+  CHECK(second->pf.get() != first->pf.get());
+  CHECK(&runner.phase_finder() == second->pf.get());
+
+  CHECK(first->pf->get_phases().size() == n_phases);
+  CHECK(tf->get_transitions().at(0).TC == TC);
+  CHECK(&tf->pf == first->pf.get());
 }
 
 TEST_CASE("Runner reports failures", "[Runner]") {
