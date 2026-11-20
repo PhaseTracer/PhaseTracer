@@ -32,5 +32,6 @@ wheel.packages = ["python/phasetracer"]
 
 [tool.scikit-build.cmake.define]
 BUILD_PYTHON = "ON"
-# HydroGrav (SoundShell GW backend) is opt-in: pip install . -C cmake.define.BUILD_WITH_HG=ON
-BUILD_WITH_HG = "OFF"
+# HydroGrav (fluid profiles, SoundShell GW backend) is on by default; opt out with
+# pip install . -C cmake.define.BUILD_WITH_HG=OFF
+BUILD_WITH_HG = "ON"
