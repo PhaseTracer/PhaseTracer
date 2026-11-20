@@ -111,18 +111,25 @@ def test_throw_on_error():
     assert error.value.status.stage == pt.Stage.Config
 
 
-def test_stale_handles():
+def test_stage_objects_are_snapshots():
     runner = pt.Runner(OneDimModel(), precise_config())
     runner.run()
     phase_finder = runner.phase_finder()
+    transition_finder = runner.transition_finder()
     phases = runner.get_phases()
+    TC = runner.get_transitions()[0].TC
+    assert isinstance(phase_finder, pt.PhaseFinder)
     assert len(phase_finder.get_phases()) == len(phases)
 
+    # a new run builds new stages; the old ones stay a valid snapshot of the first run
+    runner.config.phase_finder.t_high = 500.0
     runner.run()
-    with pytest.raises(RuntimeError, match="stale"):
-        phase_finder.get_phases()
+    assert runner.phase_finder() is not phase_finder
+    assert runner.phase_finder().t_high == 500.0
+    assert phase_finder.t_high != 500.0
+    assert len(phase_finder.get_phases()) == len(phases)
+    assert transition_finder.get_transitions()[0].TC == TC
     assert len(phases) > 0  # copies stay valid
-    assert len(runner.phase_finder().get_phases()) == len(phases)
 
 
 def test_handle_keeps_runner_alive():

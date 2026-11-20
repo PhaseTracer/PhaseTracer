@@ -71,6 +71,19 @@ void bind_results(py::module_ &m) {
       .def_readonly("subcritical", &PhaseTracer::Transition::subcritical)
       .def("__repr__", &repr_from_stream<PhaseTracer::Transition>);
 
+  // ------------------------------------------------------------------ transition paths
+
+  py::class_<TransitionGraph::TransitionEdge>(m, "TransitionEdge", "One transition along a transition path")
+      .def_readonly("transition_index", &TransitionGraph::TransitionEdge::transitionIndex)
+      .def_readonly("subcritical", &TransitionGraph::TransitionEdge::subcritical)
+      .def_readonly("temperature", &TransitionGraph::TransitionEdge::temperature)
+      .def("__repr__", &repr_from_stream<TransitionGraph::TransitionEdge>);
+
+  py::class_<TransitionGraph::Path>(m, "TransitionPath",
+                                                  "A history of phases (keys) and the transitions between them")
+      .def_readonly("phases", &TransitionGraph::Path::phases)
+      .def_readonly("transitions", &TransitionGraph::Path::transitions);
+
   // ------------------------------------------------------------------ bounce action
 
   py::class_<PhaseTracer::Profile1D>(m, "Profile1D", "Bubble profile: field Phi and its derivative dPhi against radius R")
@@ -98,6 +111,7 @@ void bind_results(py::module_ &m) {
 
   py::class_<PhaseTracer::TransitionMilestone>(
       m, "TransitionMilestone", "Thermal parameters at one milestone (onset, nucleation, percolation or completion)")
+      .def(py::init<>(), "An unreached milestone (status ERR)")
       .def_readonly("type", &PhaseTracer::TransitionMilestone::type)
       .def_readonly("status", &PhaseTracer::TransitionMilestone::status)
       .def_readonly("nucleation_type", &PhaseTracer::TransitionMilestone::nucleation_type)
@@ -159,6 +173,9 @@ void bind_results(py::module_ &m) {
       .def_readonly("shock_converged", &PhaseTracer::FluidProfile::shock_converged)
       .def("empty", &PhaseTracer::FluidProfile::empty)
       .def("mode_str", &PhaseTracer::FluidProfile::mode_str)
+      .def("write", &PhaseTracer::FluidProfile::write_profile_to_text, py::arg("filename"),
+           "Write xi, v, w, lambda and T to a text file")
+      .def("write_profile_to_text", &PhaseTracer::FluidProfile::write_profile_to_text, py::arg("filename"))
       .def("__repr__", &repr_from_stream<PhaseTracer::FluidProfile>);
 
   py::class_<PhaseTracer::Detector, std::shared_ptr<PhaseTracer::Detector>>(

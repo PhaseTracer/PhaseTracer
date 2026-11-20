@@ -24,15 +24,29 @@
 #include <pybind11/iostream.h>
 #include <pybind11/stl.h>
 
-#include <cstddef>
+#include <memory>
 #include <sstream>
-#include <stdexcept>
 #include <string>
+#include <type_traits>
 
 // not phasetracer.hpp: its plotting helpers are non-inline functions defined in the headers
 #include "runner.hpp"
+#include "hydrodynamics.hpp"   // PhaseTracer-level hydrodynamics; never include HydroGrav headers here
 
 namespace py = pybind11;
+
+// These classes cannot be copied, but std::is_copy_constructible says otherwise (ThermoFinder holds a
+// vector of move-only ThermalParameterSets; the others delete their copy constructors yet pybind11
+// would still try to instantiate one for return-by-value). They are only ever returned by shared_ptr.
+namespace pybind11 {
+namespace detail {
+template <> struct is_copy_constructible<PhaseTracer::ThermoFinder> : std::false_type {};
+template <> struct is_copy_constructible<PhaseTracer::ThermalParameterSet> : std::false_type {};
+template <> struct is_copy_constructible<PhaseTracer::FalseVacuumDecayRate> : std::false_type {};
+template <> struct is_copy_constructible<PhaseTracer::EquationOfState> : std::false_type {};
+template <> struct is_copy_constructible<PhaseTracer::FriedmannEvolution> : std::false_type {};
+} // namespace detail
+} // namespace pybind11
 
 void bind_potential(py::module_ &m);
 void bind_models(py::module_ &m);
@@ -44,8 +58,40 @@ void bind_models_thdm(py::module_ &m);
 void bind_status(py::module_ &m);
 void bind_config(py::module_ &m);
 void bind_results(py::module_ &m);
-void bind_stages(py::module_ &m);
+void bind_phase_finder(py::module_ &m);
+void bind_action_calculator(py::module_ &m);
+void bind_transition_finder(py::module_ &m);
+void bind_false_vacuum_decay_rate(py::module_ &m);
+void bind_equation_of_state(py::module_ &m);
+void bind_friedmann_evolution(py::module_ &m);
+void bind_thermo_finder(py::module_ &m);
+void bind_gravwave_calculator(py::module_ &m);
+void bind_hydrodynamics(py::module_ &m);
 void bind_runner(py::module_ &m);
+
+/**
+ * Lifetimes of the bound pipeline objects
+ * =======================================
+ * Every pipeline class is held by std::shared_ptr. Objects that live inside another object (a
+ * ThermalParameterSet inside its ThermoFinder, a decay rate inside its ThermalParameterSet, the stages
+ * of a Runner run) are returned as aliasing shared_ptrs, which keep their owner's memory alive.
+ * What a C++ object refers to but does not own (the model, the stages it was built from, a Transition
+ * passed in) is owned by other Python objects; those are kept alive with keep_alive.
+ */
+
+/**
+ * @brief Binds a PROPERTY(type, name, default) as a Python property plus set_name/get_name methods.
+ *
+ * Use after a dot: cls.PT_PROPERTY(PhaseTracer::PhaseFinder, seed)
+ */
+#define PT_PROPERTY(Type, name)                                                   \
+  def_property(#name, &Type::get_##name, &Type::set_##name)                       \
+      .def("get_" #name, &Type::get_##name)                                       \
+      .def("set_" #name, &Type::set_##name, py::arg(#name))
+
+/** @brief Binds a getter-only PROPERTY as a read-only Python property plus get_name. */
+#define PT_READONLY_PROPERTY(Type, name)                                          \
+  def_property_readonly(#name, &Type::get_##name).def("get_" #name, &Type::get_##name)
 
 /** @brief Builds a Python __repr__ from a type's operator<<. */
 template <typename T>
@@ -55,49 +101,33 @@ std::string repr_from_stream(const T &value) {
   return out.str();
 }
 
-/**
- * @brief Python-side reference to an object owned by a Runner.
- *
- * It holds a reference to the Python Runner object, so the Runner outlives it. Runner::run()
- * rebuilds every stage object, so a handle also remembers the run it came from and refuses to be
- * used after the Runner has run again, instead of dereferencing freed memory.
- */
+/** @brief Converts obj to Python and keeps `parent` alive for as long as the result lives. */
 template <typename T>
-struct Handle {
-  py::object owner;
-  const PhaseTracer::Runner *runner;
-  std::size_t run_id;
-  T *obj;
-
-  T &get() const {
-    if (runner->run_id() != run_id) {
-      throw std::runtime_error("stale handle: the Runner was re-run after this object was obtained");
-    }
-    return *obj;
-  }
-};
-
-/** @brief Handle to obj, owned by the Runner wrapped by the Python object `runner`. */
-template <typename T>
-Handle<T> make_handle(const py::object &runner, T &obj) {
-  const auto &r = runner.cast<const PhaseTracer::Runner &>();
-  return Handle<T>{runner, &r, r.run_id(), &obj};
+py::object cast_keeping_alive(std::shared_ptr<T> obj, py::handle parent) {
+  py::object out = py::cast(std::move(obj));
+  py::detail::keep_alive_impl(out, parent);
+  return out;
 }
 
-/** @brief Handle to another object owned by the same Runner as `parent`. */
-template <typename T, typename U>
-Handle<T> sibling_handle(const Handle<U> &parent, T &obj) {
-  return Handle<T>{parent.owner, parent.runner, parent.run_id, &obj};
+/** @brief Adds Config.apply(obj) to the already bound StageConfig, calling PhaseTracer::apply. */
+template <typename StageConfig, typename Stage>
+void def_config_apply(const char *stage_name) {
+  auto cls = py::reinterpret_borrow<py::class_<StageConfig>>(py::type::of<StageConfig>());
+  cls.def(
+      "apply", [](const StageConfig &config, Stage &stage) { PhaseTracer::apply(config, stage); }, py::arg("obj"),
+      (std::string("Apply these settings to a ") + stage_name + " (the setters these fields mirror)").c_str());
 }
 
-/** @brief Handle to one ThermalParameterSet, which is identified by its index in the ThermoFinder. */
-struct ThermalParameterSetHandle {
-  Handle<PhaseTracer::ThermoFinder> thermo_finder;
-  std::size_t index;
+/** @brief Release the GIL and send C++ output to Python's sys.stdout/sys.stderr, for long calls. */
+using long_call = py::call_guard<py::scoped_ostream_redirect, py::scoped_estream_redirect, py::gil_scoped_release>;
 
-  const PhaseTracer::ThermalParameterSet &get() const {
-    return thermo_finder.get().thermal_parameters.at(index);
-  }
-};
+/** @brief Runs f as long_call does, for the part of a binding that needs no Python objects. */
+template <typename F>
+decltype(auto) run_without_gil(F &&f) {
+  py::scoped_ostream_redirect out;
+  py::scoped_estream_redirect err;
+  py::gil_scoped_release release;
+  return f();
+}
 
 #endif // PHASETRACER_PYTHON_BINDINGS_HPP_

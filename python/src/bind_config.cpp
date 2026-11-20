@@ -55,6 +55,7 @@ void bind_config(py::module_ &m) {
       .value("GN_ESCH", nlopt::GN_ESCH);
 
   py::enum_<PhaseTracer::PrintSettings>(m, "PrintSettings", "How much of a milestone ThermoFinder prints")
+      .value("LEGACY", PhaseTracer::LEGACY)
       .value("MINIMAL", PhaseTracer::MINIMAL)
       .value("STANDARD", PhaseTracer::STANDARD)
       .value("VERBOSE", PhaseTracer::VERBOSE);

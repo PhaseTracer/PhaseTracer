@@ -53,7 +53,15 @@ PYBIND11_MODULE(_phasetracer, m) {
   bind_status(m);
   bind_config(m);
   bind_results(m);
-  bind_stages(m);
+  bind_phase_finder(m);
+  bind_action_calculator(m);
+  bind_transition_finder(m);
+  bind_false_vacuum_decay_rate(m);
+  bind_equation_of_state(m);
+  bind_friedmann_evolution(m);
+  bind_thermo_finder(m);
+  bind_gravwave_calculator(m);
+  bind_hydrodynamics(m);
   bind_runner(m);
   py::module_ models = m.def_submodule("models", "Effective potentials shipped with PhaseTracer");
   bind_models(models);

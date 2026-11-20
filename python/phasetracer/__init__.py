@@ -3,15 +3,33 @@
 Run the full pipeline for a model with a Runner:
 
     import phasetracer as pt
-    from phasetracer.models import Z2ScalarSingletModel
+    from phasetracer.models import TwoDimModel
 
     config = pt.Config()
     config.pipeline.to_print = False
-    runner = pt.Runner(Z2ScalarSingletModel(), config)
+    runner = pt.Runner(TwoDimModel(), config)
     status = runner.run()
     if status:
         for tps in runner.get_thermal_parameters():
             print(tps.TC, tps.percolation.temperature)
+
+or drive each class yourself, as in the C++ examples:
+
+    model = TwoDimModel()
+    pf = pt.PhaseFinder(model)                 # settings are properties, or pass config.phase_finder
+    pf.seed = 1
+    pf.find_phases()
+    tf = pt.TransitionFinder(pf)
+    tf.find_transitions()
+    ac = pt.ActionCalculator(pf)               # copies pf: build it after find_phases()
+    ac.method = pt.ActionMethod.PathDeformation
+    tm = pt.ThermoFinder(tf, ac)               # copies tf: build it after find_transitions()
+    tm.find_thermal_parameters()
+    gw = pt.GravWaveCalculator(tm)
+    gw.calc_spectrums()
+
+Every object keeps alive the objects it was built from. Fluid profiles and the sound shell model
+need PhaseTracer built with HydroGrav (see hydrograv_available()).
 
 Define a model in Python by subclassing pt.Potential (or pt.OneLoopPotential).
 """
@@ -61,7 +79,11 @@ from ._phasetracer import (
     GravWaveSpectrum,
     Detector,
     SNRResult,
-    # stage objects (obtained from a Runner)
+    TransitionEdge,
+    TransitionPath,
+    FriedmannSystem,
+    LifetimeDistribution,
+    # pipeline classes (construct them, or obtain them from a Runner)
     PhaseFinder,
     ActionCalculator,
     TransitionFinder,
@@ -69,7 +91,12 @@ from ._phasetracer import (
     ThermalParameterSet,
     FalseVacuumDecayRate,
     EquationOfState,
+    FriedmannEvolution,
     GravWaveCalculator,
+    # hydrodynamics (HydroGrav through PhaseTracer)
+    hydrograv_available,
+    calc_fluid_profile,
+    calc_fluid_profile_bag,
     # utilities
     set_log_level,
     set_num_threads,
