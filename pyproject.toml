@@ -18,6 +18,8 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+# decay-rate prefactor from BubbleDet (phasetracer.bubbledet); not needed otherwise
+bubbledet = ["BubbleDet>=1.0", "scipy"]
 
 [project.urls]
 Homepage = "https://github.com/PhaseTracer/PhaseTracer"

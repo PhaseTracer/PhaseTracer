@@ -59,8 +59,14 @@ void bind_models_bsm(py::module_ &m) {
       .def_property("MAX_BOLTZ_EXP", &SuperCoolModel::get_MAX_BOLTZ_EXP, &SuperCoolModel::set_MAX_BOLTZ_EXP);
 
   py::class_<ScalarYukawa3D, Potential>(
-      m, "ScalarYukawa3D", "Scalar-Yukawa toy model in three dimensions (scalar_yukawa_3d.hpp)")
+      m, "ScalarYukawa3D",
+      "Scalar-Yukawa toy model, dimensionally reduced to 3d (scalar_yukawa_3d.hpp).\n"
+      "V is 4d-normalised, V(phi, T) = T V3(phi / sqrt(T), T); V3 and its derivatives are the\n"
+      "3d theory in the 3d field x, as in BubbleDet's thermal_bd.py.")
       .def(py::init<>())
+      .def("V3", &ScalarYukawa3D::V3, py::arg("x"), py::arg("T"), "3d potential in the 3d field x")
+      .def("dV3_dx", &ScalarYukawa3D::dV3_dx, py::arg("x"), py::arg("T"))
+      .def("d2V3_dx2", &ScalarYukawa3D::d2V3_dx2, py::arg("x"), py::arg("T"))
       .def_property("s", &ScalarYukawa3D::get_s, &ScalarYukawa3D::set_s)
       .def_property("msq", &ScalarYukawa3D::get_msq, &ScalarYukawa3D::set_msq)
       .def_property("g", &ScalarYukawa3D::get_g, &ScalarYukawa3D::set_g)

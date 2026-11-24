@@ -19,11 +19,9 @@
   Single-field scalar Yukawa theory in d = 3, Example 1 of
   Phys.Rev.D 104 (2021) 096015 (arXiv:2108.04377). The finite-temperature
   potential is obtained from leading-order high-temperature dimensional
-  reduction, so V(phi, T) below is the 3d effective potential and the relevant
-  bounce is the O(3) (d = 3) instanton.
+  reduction, and the relevant bounce is the O(3) (d = 3) instanton.
 
-  This is the C++ port of the BubbleDet reference script (the "BubbleDet" cell of
-  example/TestThermalParameters/test_helpers.ipynb).
+  This is the C++ port of the BubbleDet reference script
 */
 
 #ifndef EFFECTIVEPOTENTIAL_SCALAR_YUKAWA_3D_HPP_
@@ -41,8 +39,30 @@ namespace EffectivePotential {
 
 class ScalarYukawa3D : public Potential {
 public:
+  /** 4d-normalised potential, T V3(phi / sqrt(T), T). */
   double V(Eigen::VectorXd phi, double T) const override {
-    const double x = phi[0];
+    return T * V3(phi[0] / std::sqrt(T), T);
+  }
+
+  size_t get_n_scalars() const override { return 1; }
+
+  /** dV/dphi = sqrt(T) dV3/dx at x = phi / sqrt(T). */
+  Eigen::VectorXd dV_dx(Eigen::VectorXd phi, double T) const override {
+    const double rt = std::sqrt(T);
+    Eigen::VectorXd d(1);
+    d(0) = rt * dV3_dx(phi[0] / rt, T);
+    return d;
+  }
+
+  /** d2V/dphi2 = d2V3/dx2 at x = phi / sqrt(T). */
+  Eigen::MatrixXd d2V_dx2(Eigen::VectorXd phi, double T) const override {
+    Eigen::MatrixXd d(1, 1);
+    d(0, 0) = d2V3_dx2(phi[0] / std::sqrt(T), T);
+    return d;
+  }
+
+  /** The 3d potential of the dimensionally reduced theory, in the 3d field x. */
+  double V3(double x, double T) const {
     const Params3d p = params_3d(T);
     return p.s3 * x +
            0.5 * p.m3sq * square(x) +
@@ -50,27 +70,20 @@ public:
            1. / 24. * p.lam3 * pow_4(x);
   }
 
-  size_t get_n_scalars() const override { return 1; }
-
-  Eigen::VectorXd dV_dx(Eigen::VectorXd phi, double T) const override {
-    const double x = phi[0];
+  double dV3_dx(double x, double T) const {
     const Params3d p = params_3d(T);
-    Eigen::VectorXd d(1);
-    d(0) = p.s3 + p.m3sq * x + 0.5 * p.g3 * square(x) + 1. / 6. * p.lam3 * cube(x);
-    return d;
+    return p.s3 + p.m3sq * x + 0.5 * p.g3 * square(x) + 1. / 6. * p.lam3 * cube(x);
   }
 
-  Eigen::MatrixXd d2V_dx2(Eigen::VectorXd phi, double T) const override {
-    const double x = phi[0];
+  double d2V3_dx2(double x, double T) const {
     const Params3d p = params_3d(T);
-    Eigen::MatrixXd d(1, 1);
-    d(0, 0) = p.m3sq + p.g3 * x + 0.5 * p.lam3 * square(x);
-    return d;
+    return p.m3sq + p.g3 * x + 0.5 * p.lam3 * square(x);
   }
 
-  /** Coefficients of the 3d potential as polynomials in x. Public so a driver
+  /** Coefficients of V3 as a polynomial in the 3d field x. Public so a driver
    *  can find the minima directly (as the reference script does with np.roots),
-   *  matching the notebook's `params_3d`. */
+   *  matching the notebook's `params_3d`; the minima of V are sqrt(T) times
+   *  those roots. */
   struct Params3d {
     double s3, m3sq, g3, lam3;
   };

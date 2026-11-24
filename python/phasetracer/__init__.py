@@ -32,7 +32,12 @@ Every object keeps alive the objects it was built from. Fluid profiles and the s
 need PhaseTracer built with HydroGrav (see hydrograv_available()).
 
 Define a model in Python by subclassing pt.Potential (or pt.OneLoopPotential).
+
+A decay-rate prefactor from BubbleDet's functional determinant is in phasetracer.bubbledet. BubbleDet
+is optional and only imported by that module (see bubbledet_available()).
 """
+
+import importlib.util as _importlib_util
 
 from . import _phasetracer
 from ._phasetracer import (
@@ -103,5 +108,11 @@ from ._phasetracer import (
     get_max_threads,
 )
 from . import models
+
+
+def bubbledet_available():
+    """True if BubbleDet is installed, so that phasetracer.bubbledet can be imported."""
+    return _importlib_util.find_spec("BubbleDet") is not None
+
 
 __all__ = [name for name in dir() if not name.startswith("_")]
