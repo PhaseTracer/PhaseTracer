@@ -160,6 +160,11 @@ double SplinePath::find_loc_min_w_guess(Eigen::VectorXd p0, Eigen::VectorXd dp0,
   nlopt::opt optimizer(nlopt::LN_SBPLX, 1);
   optimizer.set_min_objective(V_lin_func, &V_lin);
   optimizer.set_xtol_abs(1e-6);
+  // Convert a 0.05 GeV displacement in field space to the line's coordinate.
+  const double line_scale = dp0.norm();
+  if (std::isfinite(line_scale) && line_scale > 0.) {
+    optimizer.set_initial_step(std::vector<double>{0.05 / line_scale});
+  }
 
   std::vector<double> xmin(1, guess);
   double fmin;
