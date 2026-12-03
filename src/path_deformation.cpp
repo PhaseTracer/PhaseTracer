@@ -160,10 +160,19 @@ double SplinePath::find_loc_min_w_guess(Eigen::VectorXd p0, Eigen::VectorXd dp0,
   nlopt::opt optimizer(nlopt::LN_SBPLX, 1);
   optimizer.set_min_objective(V_lin_func, &V_lin);
   optimizer.set_xtol_abs(1e-6);
+  // Convert a 0.05 GeV displacement in field space to the line's coordinate.
+  const double line_scale = dp0.norm();
+  if (std::isfinite(line_scale) && line_scale > 0.) {
+    optimizer.set_initial_step(std::vector<double>{0.05 / line_scale});
+  }
 
   std::vector<double> xmin(1, guess);
   double fmin;
   optimizer.optimize(xmin, fmin);
+
+  const double local_minimum_bound = 0.25;
+  const double max_unchecked_endpoint_extension = 3. * local_minimum_bound;
+  bool retry_locally = std::abs(xmin[0] - guess) > max_unchecked_endpoint_extension;
 
   if (avoid_symmetric_partner != nullptr) {
     const Eigen::VectorXd candidate = p0 + xmin[0] * dp0;
@@ -173,14 +182,15 @@ double SplinePath::find_loc_min_w_guess(Eigen::VectorXd p0, Eigen::VectorXd dp0,
                                     phase_finder.get_x_rel_identical() *
                                         std::max(candidate.norm(), avoid_symmetric_partner->norm());
     const bool same_point = direct_distance < direct_tolerance;
-    if (!phase_finder.identical_within_tol(candidate, *avoid_symmetric_partner) || same_point) {
-      return xmin[0];
+    if (phase_finder.identical_within_tol(candidate, *avoid_symmetric_partner) && !same_point) {
+      retry_locally = true;
     }
-  } else {
+  }
+
+  if (!retry_locally) {
     return xmin[0];
   }
 
-  const double local_minimum_bound = 0.25;
   const double lower_bound = guess - local_minimum_bound;
   const double upper_bound = guess + local_minimum_bound;
   optimizer.set_lower_bounds(std::vector<double>{lower_bound});
@@ -206,10 +216,10 @@ double SplinePath::find_loc_min_w_guess(Eigen::VectorXd p0, Eigen::VectorXd dp0,
     maximum_optimizer.optimize(xmax, fmax_neg);
 
     if (std::abs(xmax[0] - guess) < boundary_tol) {
-      throw std::runtime_error("Endpoint extension minimum is not locally bracketed.");
+      return guess;
     }
     if (std::abs(xmax[0] - boundary) < boundary_tol) {
-      throw std::runtime_error("Endpoint extension barrier is not locally bracketed.");
+      return guess;
     }
 
     optimizer.set_lower_bounds(std::vector<double>{std::min(guess, xmax[0])});
