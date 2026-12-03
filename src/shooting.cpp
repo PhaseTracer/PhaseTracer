@@ -116,14 +116,17 @@ void Shooting::findBarrierLocation() {
 }
 
 void Shooting::findRScale() {
-  double phi_tol = fabs(phi_bar - phi_metaMin) * 1e-6;
-  double x1 = std::min(phi_bar, phi_metaMin);
-  double x2 = std::max(phi_bar, phi_metaMin);
+  const double x1 = std::min(phi_bar, phi_metaMin);
+  const double x2 = std::max(phi_bar, phi_metaMin);
+  const double width = x2 - x1;
+  const double phi_tol = width * 1e-6;
 
-  int bits = std::ceil(std::log2(1.0 / phi_tol));
+  const int bits = static_cast<int>(
+      std::ceil(1.0 - std::log2(phi_tol / width)));
   std::pair<double, double> result = boost::math::tools::brent_find_minima(
-      [this](double x) { return -ps.V(x); }, x1, x2, bits);
-  double phi_bar_top = result.first;
+      [this, x1, width](double u) { return -ps.V(x1 + width * u); },
+      0.0, 1.0, bits);
+  const double phi_bar_top = x1 + width * result.first;
 
   if (phi_bar_top + phi_tol > x2 || phi_bar_top - phi_tol < x1) {
     throw std::runtime_error(
