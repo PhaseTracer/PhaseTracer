@@ -78,7 +78,7 @@ struct PhaseFinderConfig
     double dt_start_rel = 0.01;
     double dt_min_rel_split_phase = 0.001;
     double t_jump_rel = 0.005;
-    double dt_max_abs = 50.;
+    double dt_max_abs = 2.0;
     double dt_max_rel = 0.25;
     double dt_min_rel = 1.e-7;
     double dt_min_abs = 1.e-10;

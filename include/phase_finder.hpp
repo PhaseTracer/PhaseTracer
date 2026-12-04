@@ -331,7 +331,7 @@ protected:
   */
   PROPERTY(double, t_jump_rel, 0.005)
   /** The largest absolute step-size in temperature */
-  PROPERTY(double, dt_max_abs, 50.)
+  PROPERTY(double, dt_max_abs, 2.)
   /** The largest relative step-size in temperature */
   PROPERTY(double, dt_max_rel, 0.25)
   /** The smallest relative step-size in temperature */
