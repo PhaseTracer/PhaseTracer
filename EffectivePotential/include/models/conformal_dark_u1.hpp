@@ -162,7 +162,6 @@ class ConformalDarkU1 : public OneLoopPotential {
     return correction / (64. * M_PI * M_PI);
   }
 
- private:
   /** Return the quartic coupling consistent with radiative symmetry breaking. */
   static double calc_self_coupling(double g, double y) {
     const double arg = (-1815. * pow_4(g) + 288. * pow_4(M_PI) + 605. * pow_4(y)) / 2.;
@@ -175,6 +174,8 @@ class ConformalDarkU1 : public OneLoopPotential {
     }
     return l;
   }
+
+  private:
 
   // Dark U(1) charges of the vector-like fermion's left/right components
   static constexpr double Q_l = 0.5;

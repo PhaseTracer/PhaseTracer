@@ -36,7 +36,9 @@ void bind_models_bsm(py::module_ &m) {
       m, "ConformalDarkU1",
       "Conformal dark U(1) model of arXiv:2502.19478 (conformal_dark_u1.hpp).\n"
       "The constructor raises RuntimeError('bad_Higgs_quartic') if (g, y, v) give an inconsistent Higgs quartic.")
-      .def(py::init<double, double, double>(), py::arg("g"), py::arg("y"), py::arg("v"));
+      .def(py::init<double, double, double>(), py::arg("g"), py::arg("y"), py::arg("v"))
+      .def_static("calc_self_coupling", &ConformalDarkU1::calc_self_coupling, py::arg("g"), py::arg("y"),
+                  "Quartic coupling consistent with radiative symmetry breaking for given (g, y).");
 
   py::class_<SuperCoolModel, OneLoopPotential>(
       m, "SuperCoolModel", "Model with strong supercooling (supercool_model.hpp)")
