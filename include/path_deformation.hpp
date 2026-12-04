@@ -50,11 +50,14 @@ std::vector<T> cumulative_trapezoidal_integration(const std::vector<T> &values) 
 class SplinePath : public PotentialForShooting {
 
 public:
+  static constexpr std::size_t default_V_spline_samples = 100;
+
   explicit SplinePath(EffectivePotential::Potential &potential,
                       double T_,
                       std::vector<Eigen::VectorXd> pts_,
                       bool extend_to_minima_ = true,
-                      bool reeval_distances_ = true);
+                      bool reeval_distances_ = true,
+                      std::size_t V_spline_samples = default_V_spline_samples);
 
   virtual ~SplinePath() = default;
 
@@ -96,7 +99,6 @@ private:
 
   //  TransitionFinder& tf;
   std::vector<Eigen::VectorXd> pts;
-  int V_spline_samples = 140; // larger than 5
   bool extend_to_minima;
   bool reeval_distances;
 
@@ -163,9 +165,8 @@ private:
   PROPERTY(size_t, step_maxiter, 500);
   /* Maximum number of allowed deformation iterations */
   PROPERTY(size_t, path_maxiter, 20);
-  /* Number of samples to take along the path to create the spline
-   interpolation functions */
-  PROPERTY(size_t, V_spline_samples, 100);
+  /* Number of potential-spline knots between the two endpoints, inclusive. */
+  PROPERTY(size_t, V_spline_samples, SplinePath::default_V_spline_samples);
   /** Pass through the shooting settings **/
   /* The precision of field values after taking the logarithm */
   PROPERTY(double, xtol, 1e-4)
