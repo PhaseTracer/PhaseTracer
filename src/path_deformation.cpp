@@ -37,7 +37,7 @@ SplinePath::SplinePath(EffectivePotential::Potential &potential,
                        bool extend_to_minima_,
                        bool reeval_distances_,
                        std::size_t V_spline_samples) : P(potential), T(T_), pts(pts_), nphi(potential.get_n_scalars()), num_nodes(pts_.size()),
-                                                 extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_) {
+                                                       extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_) {
 
   if (V_spline_samples < 2) {
     throw std::invalid_argument("V_spline_samples must include at least two endpoints");
