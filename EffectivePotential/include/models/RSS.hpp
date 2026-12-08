@@ -59,9 +59,7 @@ public:
 
   RSS(const std::vector<double> &params) {
     init();
-    if (params.size() == 5) {
-      set_useGSResummation(true);
-    }
+    set_useGSResummation(true);
     setParameters(params);
   }
 
