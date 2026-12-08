@@ -53,7 +53,8 @@ public:
     t_min_false(transition_in.false_phase.T.front()), t_max_false(transition_in.false_phase.T.back()),
     t_min_true(transition_in.true_phase.T.front()), t_max_true(transition_in.true_phase.T.back()) {
         t_min = transition_in.has_window() ? transition_in.T_window_low : transition_in.false_phase.T.front();
-        t_max = transition_in.TC;
+        // t_max = transition_in.TC;
+        t_max = std::min(t_max_true, t_max_false);
     }
 
     /**
