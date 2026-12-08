@@ -55,15 +55,13 @@ void printPaths(std::vector<TransitionGraph::Path> paths) {
   std::cout << std::endl;
 }
 
-EffectivePotential::RSS &getModel(bool bHighTempExpansion, const std::vector<double> &data) {
+EffectivePotential::RSS &getModel(bool bHighTempExpansion) {
   if (bHighTempExpansion) {
     // Need to do it this way so that we don't return the parent cast. This allows the use of the child classes.
     EffectivePotential::RSS_HT &model = *(new EffectivePotential::RSS_HT());
-    model.setParameters(data);
     return model;
   } else {
     EffectivePotential::RSS &model = *(new EffectivePotential::RSS());
-    model.setParameters(data);
     return model;
   }
 }
@@ -100,7 +98,7 @@ void getCriticalTemperatureDataForPoint(std::string inputFileName, std::string o
 
   inputFile.close();
 
-  EffectivePotential::RSS &model = getModel(bHighTempExpansion, data);
+  EffectivePotential::RSS &model = getModel(bHighTempExpansion);
 
   model.set_daisy_method(EffectivePotential::DaisyMethod::Parwani);
   model.set_xi(0);
@@ -110,6 +108,7 @@ void getCriticalTemperatureDataForPoint(std::string inputFileName, std::string o
   }
 
   model.set_bUseBoltzmannSuppression(bUseBoltzmannSuppression);
+  model.setParameters(data);
 
   Eigen::VectorXd origin(2);
   origin << 0.0, 0.0;
