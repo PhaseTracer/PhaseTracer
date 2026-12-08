@@ -90,9 +90,8 @@ private:
   PROPERTY(size_t, PD_step_maxiter, 500);
   /** Maximum number of allowed deformation iterations */
   PROPERTY(size_t, PD_path_maxiter, 20);
-  /** Number of samples to take along the path to create the spline
-   interpolation functions */
-  PROPERTY(size_t, PD_V_spline_samples, 100);
+  /** Number of potential-spline knots between the two endpoints, inclusive. */
+  PROPERTY(size_t, PD_V_spline_samples, SplinePath::default_V_spline_samples);
 
 public:
   explicit ActionCalculator(EffectivePotential::Potential &potential_) : potential(potential_) {

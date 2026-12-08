@@ -35,8 +35,19 @@ SplinePath::SplinePath(EffectivePotential::Potential &potential,
                        double T_,
                        std::vector<Eigen::VectorXd> pts_,
                        bool extend_to_minima_,
-                       bool reeval_distances_) : P(potential), T(T_), pts(pts_), nphi(potential.get_n_scalars()), num_nodes(pts_.size()),
-                                                 extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_) {
+                       bool reeval_distances_,
+                       std::size_t V_spline_samples) : P(potential), T(T_), pts(pts_), nphi(potential.get_n_scalars()), num_nodes(pts_.size()),
+                                                       extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_) {
+
+  if (V_spline_samples < 2) {
+    throw std::invalid_argument("V_spline_samples must include at least two endpoints");
+  }
+  const auto intervals = V_spline_samples - 1;
+  const auto padding_samples = intervals / 5;
+  const auto max_samples = static_cast<std::size_t>(std::numeric_limits<alglib::ae_int_t>::max());
+  if (V_spline_samples > max_samples || padding_samples > (max_samples - V_spline_samples) / 2) {
+    throw std::invalid_argument("V_spline_samples plus padding exceeds the spline size limit");
+  }
 
   // 1. Find derivs
   std::vector<Eigen::VectorXd> dpts = _pathDeriv(pts);
@@ -112,11 +123,12 @@ SplinePath::SplinePath(EffectivePotential::Potential &potential,
   // Make the potential spline.
   alglib::real_1d_array p_arr;
   alglib::real_1d_array v_arr;
-  p_arr.setlength(V_spline_samples);
-  v_arr.setlength(V_spline_samples);
-  for (size_t i = 0; i < V_spline_samples; ++i) {
-    // extend 20% beyond
-    p_arr[i] = -0.2 * length + i * (1.4 * length) / (V_spline_samples - 1);
+  const auto samples = static_cast<alglib::ae_int_t>(V_spline_samples + 2 * padding_samples);
+  p_arr.setlength(samples);
+  v_arr.setlength(samples);
+  for (alglib::ae_int_t i = 0; i < samples; ++i) {
+    // Include both endpoints and pad by up to 20% with the same spacing.
+    p_arr[i] = length * ((static_cast<double>(i) - padding_samples) / intervals);
     v_arr[i] = P.V(vecp(p_arr[i]), T);
   }
   alglib::spline1dbuildcubic(p_arr, v_arr, _V_tck);
@@ -160,6 +172,11 @@ double SplinePath::find_loc_min_w_guess(Eigen::VectorXd p0, Eigen::VectorXd dp0,
   nlopt::opt optimizer(nlopt::LN_SBPLX, 1);
   optimizer.set_min_objective(V_lin_func, &V_lin);
   optimizer.set_xtol_abs(1e-6);
+  // Convert a 0.05 GeV displacement in field space to the line's coordinate.
+  const double line_scale = dp0.norm();
+  if (std::isfinite(line_scale) && line_scale > 0.) {
+    optimizer.set_initial_step(std::vector<double>{0.05 / line_scale});
+  }
 
   std::vector<double> xmin(1, guess);
   double fmin;
@@ -554,7 +571,7 @@ FullTunneling PathDeformation::full_tunneling(std::vector<Eigen::VectorXd> path_
   std::vector<double> phi_1d, dphi_1d;
   for (int num_iter = 1; num_iter <= path_maxiter; num_iter++) {
     LOG(debug) << "Starting tunneling step " << num_iter;
-    SplinePath path(P, T, path_pts);
+    SplinePath path(P, T, path_pts, true, true, V_spline_samples);
     PhaseTracer::Shooting tobj(path, num_dims - 1);
     tobj.set_xtol(xtol);
     tobj.set_phitol(phitol);
@@ -621,7 +638,7 @@ FullTunneling PathDeformation::full_tunneling(std::vector<Eigen::VectorXd> path_
   double dV_max = max_norm(dV);
   double fRatio = F_max / dV_max;
 
-  SplinePath path(P, T, path_pts);
+  SplinePath path(P, T, path_pts, true, true, V_spline_samples);
   PhaseTracer::Shooting tobj(path, num_dims - 1);
   tobj.set_xtol(xtol);
   tobj.set_phitol(phitol);
