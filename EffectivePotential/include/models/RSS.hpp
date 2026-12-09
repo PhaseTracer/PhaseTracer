@@ -31,6 +31,7 @@
 #include "pow.hpp"
 #include "SM_parameters.hpp"
 
+#include <array>
 #include <vector>
 #include <eigen3/Eigen/Eigenvalues>
 #include <iostream>
@@ -58,6 +59,7 @@ public:
 
   RSS(const std::vector<double> &params) {
     init();
+    set_useGSResummation(true);
     setParameters(params);
   }
 
@@ -72,10 +74,6 @@ public:
 
   void init() {
     setCouplingsAndScale();
-
-    bIgnoreGoldstone = false;
-
-    goldstoneStepSize = 1;
   }
 
   void setCouplingsAndScale() {
@@ -130,8 +128,15 @@ public:
   }
 
   virtual void setParameters(std::vector<double> params) {
-    if (params.size() != 12) {
-      std::cerr << "Called RSS::setParameters with the wrong number of parameters: got " << params.size() << ", expected 12." << std::endl;
+    if (params.size() != 5 && params.size() != 12) {
+      throw std::invalid_argument("RSS expects 5 spectrum inputs or 12 fitted parameters");
+    }
+    set_spectrum_inputs(params);
+    if (params.size() == 5) {
+      if (vs == 0.) {
+        throw std::invalid_argument("RSS spectrum fit requires a nonzero singlet VEV");
+      }
+      fit_parameters_at_one_loop();
       return;
     }
 
@@ -139,20 +144,14 @@ public:
     mus_sq = params[6];
     lh = params[7];
     ls = params[8];
-    c1 = params[0];
     c2 = params[9];
-    b3 = params[1];
     muh_sq_tree_EWSB = params[10];
     mus_sq_tree_EWSB = params[11];
-    vs = params[3];
-    ms2 = params[4] * params[4];
-    theta_vev = params[2];
+  }
 
-    cos2Theta_vev = std::cos(2 * theta_vev);
-    sin2Theta_vev = std::sin(2 * theta_vev);
-    cosSqTheta_vev = std::cos(theta_vev);
-    cosSqTheta_vev *= cosSqTheta_vev;
-    sinSqTheta_vev = 1 - cosSqTheta_vev;
+  virtual std::vector<double> get_parameter_point() const {
+    return {c1, b3, theta_vev, vs, std::sqrt(ms2),
+            muh_sq, mus_sq, lh, ls, c2, muh_sq_tree_EWSB, mus_sq_tree_EWSB};
   }
 
   virtual void printParameters() const {
@@ -260,20 +259,8 @@ public:
   }
 
   std::vector<double> get_scalar_eigenvalues(Eigen::VectorXd phi, double xi) const {
-    double mhh = d2V0mdh2(phi);
-    double mhs = d2V0mdhds(phi);
-    double mss = d2V0mds2(phi);
-    double theta = get_mixing_angle_supplied(mhh, mhs, mss);
-
-    double cosSqTheta = std::cos(theta);
-    cosSqTheta *= cosSqTheta;
-    double sinSqTheta = 1 - cosSqTheta;
-    double sin2Theta = std::sin(2 * theta);
-
-    double mh = mhh * cosSqTheta + mhs * sin2Theta + mss * sinSqTheta;
-    double ms = mhh * sinSqTheta - mhs * sin2Theta + mss * cosSqTheta;
-
-    return {mh, ms};
+    const auto spectrum = scalar_spectrum(phi);
+    return {spectrum.masses[0], spectrum.masses[1]};
   }
 
   std::vector<double> get_scalar_eigenvalues_thermal(Eigen::VectorXd phi, double xi, double T) const {
@@ -305,10 +292,6 @@ public:
   }
 
   double get_goldstone_mass_thermal(Eigen::VectorXd phi, double xi, double T) const {
-    if (bIgnoreGoldstone) {
-      return 0.0;
-    }
-
     std::vector<double> thermal_corrections;
 
     if (T > 0) {
@@ -317,32 +300,15 @@ public:
       thermal_corrections = {0.0, 0.0};
     }
 
-    double hCopy = phi[0];
     double hShift = 1e-8 * field_scale;
 
     if (std::abs(phi[0]) < hShift) {
       phi[0] = hShift;
     }
 
-    double dVCWdh = 0.0;
-
-    if (bUseGoldstoneResummation) {
-      Eigen::VectorXd phi_left(2);
-      Eigen::VectorXd phi_right(2);
-
-      phi_left << phi[0] - goldstoneStepSize, phi[1];
-      phi_right << phi[0] + goldstoneStepSize, phi[1];
-
-      // Temporarily ignore the Goldstone contribution when calculating the Goldstone resummation.
-      bool prevIgnoreGoldstone = bIgnoreGoldstone;
-      bIgnoreGoldstone = true;
-      dVCWdh = (V1(phi_right, 0.0) - V1(phi_left, 0.0)) / (2 * goldstoneStepSize);
-      bIgnoreGoldstone = prevIgnoreGoldstone;
-    }
-
-    double mass = 1 / phi[0] * (dV0mdh(phi) + dVCWdh);
-
-    phi[0] = hCopy;
+    const double dVCWdh = bUseGoldstoneResummation
+        ? cw_without_goldstone(phi, CWOrder::Gradient, false).gradient[0] : 0.;
+    const double mass = (dV0mdh(phi) + dVCWdh) / phi[0];
 
     // thermal_corrections[0] = bUseBoltzmannSuppression ? (T2 == 0. || mass/T2 > MAX_BOLTZ_EXP ? 0. : thermal_corrections[0]*exp(-mass/T2))
     //	: thermalCorrections[0];
@@ -570,6 +536,264 @@ public:
   }
 
 protected:
+  struct ScalarSpectrum {
+    Eigen::Vector2d masses;
+    Eigen::Matrix2d eigenvectors;
+  };
+
+  ScalarSpectrum scalar_spectrum(const Eigen::VectorXd &phi) const {
+    const double mhh = d2V0mdh2(phi);
+    const double mhs = d2V0mdhds(phi);
+    const double mss = d2V0mds2(phi);
+    const double theta = get_mixing_angle_supplied(mhh, mhs, mss);
+    const double cosine = std::cos(theta);
+    const double sine = std::sin(theta);
+    const double cos_sq = square(cosine);
+    const double sin_sq = 1. - cos_sq;
+    const double sin_2theta = std::sin(2. * theta);
+
+    ScalarSpectrum result;
+    result.masses << mhh * cos_sq + mhs * sin_2theta + mss * sin_sq,
+                     mhh * sin_sq - mhs * sin_2theta + mss * cos_sq;
+    result.eigenvectors << cosine, -sine, sine, cosine;
+    return result;
+  }
+
+  struct CWFieldDerivatives {
+    Eigen::Vector2d gradient = Eigen::Vector2d::Zero();
+    Eigen::Matrix2d hessian = Eigen::Matrix2d::Zero();
+    Eigen::Matrix2d higgs_third = Eigen::Matrix2d::Zero();
+  };
+
+  enum class CWOrder { Gradient, Hessian, HiggsThird };
+
+  struct CWWeights {
+    double first;
+    double second;
+    double third;
+  };
+
+  constexpr static double cw_normalization = 32. * M_PI * M_PI;
+  constexpr static double cw_mass_threshold = 1e-5;
+
+  // Differentiate the Coleman-Weinberg term with respect to mass squared.
+  // Use finite substitute coefficients at zero and, during the one-loop fit,
+  // when the absolute value of the mass squared is below cw_mass_threshold.
+  CWWeights cw_weights(double mass, double scheme, bool use_small_mass_cutoff) const {
+    if (mass == 0. || (use_small_mass_cutoff && std::abs(mass) < cw_mass_threshold)) {
+      return {0., 1.5 - scheme, 1.};
+    }
+    const double log_term = std::log(std::abs(mass) / square(get_renormalization_scale())) - scheme + 0.5;
+    return {mass * log_term, log_term + 1., 1. / mass};
+  }
+
+  CWFieldDerivatives cw_without_goldstone(
+      const Eigen::VectorXd &phi, CWOrder order, bool use_small_mass_cutoff) const {
+    const double h = phi[0];
+    const double s = phi[1];
+    const auto spectrum = scalar_spectrum(phi);
+    const auto &basis = spectrum.eigenvectors;
+    const auto &masses = spectrum.masses;
+    const std::array<CWWeights, 2> weights = {{
+        cw_weights(masses[0], 1.5, use_small_mass_cutoff),
+        cw_weights(masses[1], 1.5, use_small_mass_cutoff),
+    }};
+    CWFieldDerivatives result;
+    std::array<Eigen::Matrix2d, 2> first;
+    const double portal_derivative = 2. * c1 + 4. * c2 * s;
+    first[0] << 24. * lh * h, portal_derivative, portal_derivative, 4. * c2 * h;
+    first[1] << portal_derivative, 4. * c2 * h, 4. * c2 * h, 24. * ls * s + 6. * b3;
+    for (int i = 0; i < 2; ++i) {
+      first[i] = (basis.transpose() * first[i] * basis).eval();
+      for (int a = 0; a < 2; ++a) {
+        result.gradient[i] += weights[a].first * first[i](a, a);
+      }
+    }
+
+    if (order >= CWOrder::Hessian) {
+      std::array<Eigen::Matrix2d, 3> second;
+      second[0] << 24. * lh, 0., 0., 4. * c2;
+      second[1] << 0., 4. * c2, 4. * c2, 0.;
+      second[2] << 4. * c2, 0., 0., 24. * ls;
+      for (auto &matrix : second) {
+        matrix = (basis.transpose() * matrix * basis).eval();
+      }
+
+      // Differentiate the trace of the CW function of the 2×2 mass matrix.
+      // The divided differences stay finite when the two massive eigenvalues coincide.
+      Eigen::Matrix2d slope;
+      slope.diagonal() << weights[0].second, weights[1].second;
+      std::array<double, 2> curvature;
+      const double gap = masses[1] - masses[0];
+      const double midpoint = 0.5 * (masses[0] + masses[1]);
+      if (gap == 0. || (use_small_mass_cutoff && masses.cwiseAbs().maxCoeff() < cw_mass_threshold)) {
+        slope(0, 1) = weights[0].second;
+        curvature = {{0.5 * weights[0].third, 0.5 * weights[1].third}};
+      } else if ((!use_small_mass_cutoff || masses.cwiseAbs().minCoeff() >= cw_mass_threshold) &&
+                 std::abs(gap) < 2.e-3 * std::abs(midpoint)) {
+        // Taylor series of the divided differences about the midpoint.
+        const double r = gap / (2. * midpoint);
+        const double r2 = square(r);
+        slope(0, 1) = cw_weights(midpoint, 1.5, false).second - r2 / 6. - square(r2) / 20.;
+        const double even = 1. + r2 / 3. + square(r2) / 5.;
+        const double odd = r / 3. + r * r2 / 5.;
+        curvature = {{(even + odd) / (2. * midpoint), (even - odd) / (2. * midpoint)}};
+      } else {
+        slope(0, 1) = (weights[1].first - weights[0].first) / gap;
+        curvature = {{(slope(0, 1) - weights[0].second) / gap,
+                      (weights[1].second - slope(0, 1)) / gap}};
+      }
+      slope(1, 0) = slope(0, 1);
+
+      for (int i = 0; i < 2; ++i) {
+        for (int j = i; j < 2; ++j) {
+          const auto &mass_hessian = second[i + j];
+          for (int a = 0; a < 2; ++a) {
+            result.hessian(i, j) += weights[a].first * mass_hessian(a, a);
+            for (int b = 0; b < 2; ++b) {
+              result.hessian(i, j) += slope(a, b) * first[i](a, b) * first[j](a, b);
+              if (order < CWOrder::HiggsThird) {
+                continue;
+              }
+              result.higgs_third(i, j) += slope(a, b) * (first[0](a, b) * mass_hessian(a, b)
+                  + second[i](a, b) * first[j](a, b) + first[i](a, b) * second[j](a, b));
+              for (int c = 0; c < 2; ++c) {
+                const int lower_count = a + b + c;
+                const double divided_difference = a == b && b == c ? 0.5 * weights[a].third
+                                                                  : curvature[lower_count - 1];
+                result.higgs_third(i, j) += 2. * divided_difference
+                    * first[0](a, b) * first[i](b, c) * first[j](c, a);
+              }
+            }
+          }
+          result.hessian(j, i) = result.hessian(i, j);
+          result.higgs_third(j, i) = result.higgs_third(i, j);
+        }
+      }
+    }
+
+    // All nonzero gauge and fermion squared masses in RSS are proportional to h².
+    auto add_higgs_masses = [&](const std::vector<double> &values, const std::vector<double> &dofs,
+                                double scheme, double sign) {
+      for (std::size_t i = 0; i < values.size(); ++i) {
+        const double mass = values[i];
+        if (mass == 0.) {
+          continue;
+        }
+        const auto weight = cw_weights(mass, scheme, use_small_mass_cutoff);
+        const double first_mass = 2. * mass / h;
+        const double dof = sign * dofs[i];
+        result.gradient[0] += dof * weight.first * first_mass;
+        if (order >= CWOrder::Hessian) {
+          const double second_mass = first_mass / h;
+          result.hessian(0, 0) += dof * (weight.first * second_mass + weight.second * square(first_mass));
+          if (order >= CWOrder::HiggsThird) {
+            result.higgs_third(0, 0) += dof * (3. * weight.second * first_mass * second_mass
+                                               + weight.third * first_mass * square(first_mass));
+          }
+        }
+      }
+    };
+    add_higgs_masses(get_vector_masses_sq(phi), get_vector_dofs(), 5. / 6., 1.);
+    add_higgs_masses(get_fermion_masses_sq(phi), get_fermion_dofs(), 1.5, -1.);
+    result.gradient /= cw_normalization;
+    result.hessian /= cw_normalization;
+    result.higgs_third /= cw_normalization;
+    return result;
+  }
+
+  struct GoldstoneMassDerivatives {
+    double value;
+    Eigen::Vector2d gradient;
+    Eigen::Matrix2d hessian;
+  };
+
+  GoldstoneMassDerivatives goldstone_mass_derivatives(const Eigen::VectorXd &phi) const {
+    const double h = phi[0];
+    const double s = phi[1];
+    GoldstoneMassDerivatives mass;
+    mass.value = dV0mdh(phi) / h;
+    mass.gradient << 8. * lh * h, 2. * c1 + 4. * c2 * s;
+    mass.hessian << 8. * lh, 0., 0., 4. * c2;
+    if (bUseGoldstoneResummation) {
+      // Differentiate the self-energy CW_h/h with respect to both fields.
+      const auto cw = cw_without_goldstone(phi, CWOrder::HiggsThird, false);
+      const Eigen::Vector2d higgs_axis(1., 0.);
+      const double self_energy = cw.gradient[0] / h;
+      const Eigen::Vector2d self_energy_gradient = (cw.hessian.col(0) - self_energy * higgs_axis) / h;
+      mass.value += self_energy;
+      mass.gradient += self_energy_gradient;
+      mass.hessian += (cw.higgs_third - higgs_axis * self_energy_gradient.transpose()
+                                     - self_energy_gradient * higgs_axis.transpose()) / h;
+    }
+    return mass;
+  }
+
+  CWFieldDerivatives cw_derivatives_for_fit(const Eigen::VectorXd &phi) const {
+    auto result = cw_without_goldstone(phi, CWOrder::Hessian, true);
+    const auto mass = goldstone_mass_derivatives(phi);
+    const auto weight = cw_weights(mass.value, 1.5, true);
+    const double dof = get_scalar_dofs()[2] / cw_normalization;
+    result.gradient += dof * weight.first * mass.gradient;
+    result.hessian += dof * (weight.first * mass.hessian + weight.second * mass.gradient * mass.gradient.transpose());
+    return result;
+  }
+
+  void set_spectrum_inputs(const std::vector<double> &point) {
+    c1 = point[0];
+    b3 = point[1];
+    theta_vev = point[2];
+    vs = point[3];
+    ms2 = square(point[4]);
+    cos2Theta_vev = std::cos(2 * theta_vev);
+    sin2Theta_vev = std::sin(2 * theta_vev);
+    cosSqTheta_vev = square(std::cos(theta_vev));
+    sinSqTheta_vev = 1 - cosSqTheta_vev;
+  }
+
+  void set_coefficients_from_vevs_masses_and_mixing(
+      const Eigen::Vector2d &gradient, const Eigen::Matrix2d &hessian) {
+    lh = (mh2 * cosSqTheta_vev + ms2 * sinSqTheta_vev + gradient[0] / vh - hessian(0, 0)) /
+         (8. * square(vh));
+    ls = (mh2 * sinSqTheta_vev + ms2 * cosSqTheta_vev + c1 * square(vh) / vs -
+          3. * b3 * vs + gradient[1] / vs - hessian(1, 1)) / (8. * square(vs));
+    c2 = ((mh2 - ms2) * sin2Theta_vev - 4. * c1 * vh - 2. * hessian(0, 1)) /
+         (8. * vh * vs);
+    muh_sq_tree_EWSB = -2. * lh * square(vh) - c1 * vs - c2 * square(vs);
+    mus_sq_tree_EWSB = -(4. * ls * vs * square(vs) + c1 * square(vh) +
+                       2. * c2 * square(vh) * vs + 3. * b3 * square(vs)) / (2. * vs);
+    muh_sq = muh_sq_tree_EWSB - gradient[0] / (2. * vh);
+    mus_sq = mus_sq_tree_EWSB - gradient[1] / (2. * vs);
+  }
+
+  Eigen::Matrix<double, 5, 1> fitted_coefficients() const {
+    Eigen::Matrix<double, 5, 1> result;
+    result << muh_sq, mus_sq, lh, ls, c2;
+    return result;
+  }
+
+  void fit_parameters_at_one_loop() {
+    set_coefficients_from_vevs_masses_and_mixing(Eigen::Vector2d::Zero(), Eigen::Matrix2d::Zero());
+    const auto vacuum = get_EW_VEV();
+    for (int i = 0; i < 50; ++i) {
+      const auto previous = fitted_coefficients();
+      const auto loop = cw_derivatives_for_fit(vacuum);
+      set_coefficients_from_vevs_masses_and_mixing(loop.gradient, loop.hessian);
+      const auto current = fitted_coefficients();
+      if (!current.allFinite() || current.head<2>().cwiseAbs().maxCoeff() > 1e10 ||
+          current.tail<3>().cwiseAbs().maxCoeff() > 100.) {
+        throw std::runtime_error("RSS one-loop fit produced invalid coefficients");
+      }
+      const auto delta = (current - previous).cwiseAbs();
+      const double quadratic_scale = current.head<2>().cwiseAbs().maxCoeff();
+      if (delta.head<2>().maxCoeff() < 1e-5 + 1e-9 * quadratic_scale &&
+          delta.tail<3>().maxCoeff() < 1e-8) {
+        return;
+      }
+    }
+    throw std::runtime_error("RSS one-loop fit did not converge");
+  }
+
   double muh_sq;
   double mus_sq;
   double lh;
@@ -590,16 +814,11 @@ protected:
   double cos2Theta_vev;
   double sin2Theta_vev;
 
-  double goldstoneStepSize;
-  bool bUseGoldstoneResummation;
+  bool bUseGoldstoneResummation = false;
 
   double g2;
   double gp2;
   double yt2;
-
-  // This flag is used to ignore the Goldstone contribution to the Coleman-Weinberg potential, specifically for the
-  // Goldstone one-loop self-energy to avoid the IR divergence.
-  mutable bool bIgnoreGoldstone;
 
   PROPERTY(bool, bUseBoltzmannSuppression, false)
   PROPERTY(double, MAX_BOLTZ_EXP, 12.)

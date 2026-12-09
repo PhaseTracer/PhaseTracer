@@ -15,6 +15,9 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // ====================================================================
 
+#ifndef POTENTIAL_SUPERCOOL_MODEL_HPP_INCLUDED
+#define POTENTIAL_SUPERCOOL_MODEL_HPP_INCLUDED
+
 /**
   Toy model with with supercooling.
 */
@@ -23,13 +26,58 @@
 #include "property.hpp"
 #include "pow.hpp"
 #include "logger.hpp"
-#include <math.h>
+#include <cmath>
 #include <iostream>
 #include <fstream>
+#include <stdexcept>
+#include <vector>
 #include "boost/filesystem.hpp"
 
 namespace EffectivePotential {
 class SuperCoolModel : public OneLoopPotential {
+protected:
+  struct CWFieldDerivatives {
+    double gradient = 0.;
+    double curvature = 0.;
+  };
+
+  CWFieldDerivatives cw_derivatives_for_fit(double field) const {
+    const double scale_sq = square(get_renormalization_scale());
+    CWFieldDerivatives result;
+    auto add_mass = [&](double mass, double first, double second, double dof, double scheme) {
+      if (!std::isfinite(mass)) {
+        throw std::runtime_error("Nonfinite squared mass in SuperCoolModel one-loop fit");
+      }
+      // The spectrum fit includes only positive squared masses above its cutoff.
+      if (mass <= 1e-10) {
+        return;
+      }
+      const double log_term = std::log(mass / scale_sq) - scheme + 0.5;
+      result.gradient += dof * mass * first * log_term;
+      result.curvature += dof * ((square(first) + mass * second) * log_term + square(first));
+    };
+
+    add_mass(get_scalar_masses_sq(Eigen::VectorXd::Constant(1, field), 0.)[0],
+             6. * lambda * field + 2. * kappa, 6. * lambda, get_scalar_dofs()[0], 1.5);
+
+    // A vector or fermion squared mass is its value at field = 1 times field².
+    const Eigen::VectorXd unit_field = Eigen::VectorXd::Ones(1);
+    auto add_quadratic_masses = [&](const std::vector<double> &coefficients,
+                                    const std::vector<double> &dofs, double scheme, double sign) {
+      for (std::size_t i = 0; i < coefficients.size(); ++i) {
+        const double coefficient = coefficients[i];
+        add_mass(coefficient * square(field), 2. * coefficient * field, 2. * coefficient, sign * dofs[i], scheme);
+      }
+    };
+    add_quadratic_masses(get_vector_masses_sq(unit_field), get_vector_dofs(), 5. / 6., 1.);
+    add_quadratic_masses(get_fermion_masses_sq(unit_field), get_fermion_dofs(), 1.5, -1.);
+
+    const double normalization = 32. * M_PI * M_PI;
+    result.gradient /= normalization;
+    result.curvature /= normalization;
+    return result;
+  }
+
 private:
   void init(double kappa_, double mu_sq_, double lambda_, double mu0_sq_) {
     mu_sq = mu_sq_;
@@ -39,9 +87,46 @@ private:
     vSq = pow(get_renormalization_scale(), 2);
   }
 
+  void fit_parameters_at_one_loop(double kappa_) {
+    const double v = get_renormalization_scale();
+    const double mh_sq = square(mh);
+    init(kappa_, 0., (mh_sq - kappa_ * v) / (2. * square(v)), 0.);
+    mu0_sq = mu_sq = kappa * v + lambda * vSq;
+    for (int i = 0; i < 50; ++i) {
+      const double previous_mu_sq = mu_sq;
+      const double previous_lambda = lambda;
+      const auto loop = cw_derivatives_for_fit(v);
+      lambda = (mh_sq - kappa * v + loop.gradient / v - loop.curvature) / (2. * vSq);
+      mu0_sq = kappa * v + lambda * vSq;
+      mu_sq = mu0_sq + loop.gradient / v;
+      if (!std::isfinite(mu_sq) || !std::isfinite(lambda) ||
+          std::abs(mu_sq) > 1e10 || std::abs(lambda) > 100.) {
+        throw std::runtime_error("SuperCoolModel one-loop fit produced invalid coefficients");
+      }
+      if (std::abs(mu_sq - previous_mu_sq) < 1e-5 && std::abs(lambda - previous_lambda) < 1e-5) {
+        return;
+      }
+    }
+    throw std::runtime_error("SuperCoolModel one-loop fit did not converge");
+  }
+
+  void init(const std::vector<double> &point) {
+    if (point.size() == 1) {
+      fit_parameters_at_one_loop(point[0]);
+    } else if (point.size() == 4) {
+      init(point[0], point[1], point[2], point[3]);
+    } else {
+      throw std::invalid_argument("SuperCoolModel expects 1 spectrum input or 4 fitted parameters");
+    }
+  }
+
 public:
   SuperCoolModel(double kappa_, double mu_sq, double lambda_, double mu0_sq_) {
     init(mu_sq, kappa_, lambda_, mu0_sq_);
+  }
+
+  explicit SuperCoolModel(const std::vector<double> &point) {
+    init(point);
   }
 
   SuperCoolModel(std::string inputFileName) {
@@ -68,12 +153,12 @@ public:
       return;
     }
 
-    // Keep only the first 3 values, in case there is other data stored in the file.
+    // Keep at most four parameter values if there is other data in the file.
     data = split(line, ' ', dataValues);
 
     inputFile.close();
 
-    init(data[0], data[1], data[2], data[3]);
+    init(data);
 
     LOG(debug) << "Params: " << std::endl;
     LOG(debug) << mu_sq << " " << kappa << " " << lambda << " " << mu0_sq << std::endl;
@@ -99,6 +184,10 @@ public:
     return elements;
   }
 
+  std::vector<double> get_parameter_point() const {
+    return {kappa, mu_sq, lambda, mu0_sq};
+  }
+
   double get_raddof() const override { return 25.75; }
   double get_minimum_temperature() const override { return 0.0001; }
 
@@ -122,7 +211,11 @@ public:
   std::vector<double> get_scalar_debye_sq(Eigen::VectorXd phi, double xi, double T) const override {
     const double higgsSqZeroT = get_scalar_masses_sq(phi, xi)[0];
     const double T2 = T * T;
-    const double T2forH = bUseBoltzmannSuppression ? (T2 == 0. || higgsSqZeroT / T2 > MAX_BOLTZ_EXP ? 0. : T2 * exp(-higgsSqZeroT / T2)) : T2;
+    const double T2forH = bUseBoltzmannSuppression
+        ? (T2 == 0. || std::abs(higgsSqZeroT / T2) >= MAX_BOLTZ_EXP
+               ? 0.
+               : T2 * std::exp(-std::abs(higgsSqZeroT / T2)))
+        : T2;
     const double higgsSq = higgsSqZeroT + T2forH * (lambda / 4. + g * g + (g * g + g1 * g1) / 16. + yt * yt / 4.);
     return {higgsSq};
   }
@@ -214,3 +307,5 @@ private:
 };
 
 } // namespace EffectivePotential
+
+#endif
