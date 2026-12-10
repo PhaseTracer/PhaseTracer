@@ -516,7 +516,7 @@ namespace PhaseTracer {
     {
         // 2303.10171
         
-        const double cb = get_cs(temperature, eos).first; 
+        const double cb = get_cs(temperature, eos).second;
         const double alpha = get_alpha(temperature, eos, false);
         const double T_true = tm.get_T_true(temperature);
         const double wb = eos.get_enthalpy_minus(T_true);

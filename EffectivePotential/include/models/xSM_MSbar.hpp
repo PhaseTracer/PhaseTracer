@@ -729,6 +729,41 @@ public:
     return grad;
   }
 
+  /**
+   * @brief Hessian from finite differences of the analytic gradient.
+   */
+  Eigen::MatrixXd d2V_dx2(Eigen::VectorXd phi, double T) const override {
+    if (use_covariant_gauge || !use_analytic_gradient) {
+      return EffectivePotential::Potential::d2V_dx2(phi, T);
+    }
+
+    const auto n = phi.size();
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(n, n);
+    for (int jj = 0; jj < n; ++jj) {
+      Eigen::VectorXd phi_shifted = phi;
+      for (size_t kk = 0; kk < n_h_xy.size(); ++kk) {
+        phi_shifted(jj) = phi(jj) + n_h_xy[kk] * h;
+        hessian.col(jj) += dV_dx(phi_shifted, T) * coeff_xy[kk] / h;
+      }
+    }
+    return 0.5 * (hessian + hessian.transpose());
+  }
+
+  /**
+   * @brief Temperature derivative of the analytic gradient, by finite differences in T.
+   */
+  Eigen::VectorXd d2V_dxdt(Eigen::VectorXd phi, double T) const override {
+    if (use_covariant_gauge || !use_analytic_gradient) {
+      return EffectivePotential::Potential::d2V_dxdt(phi, T);
+    }
+
+    Eigen::VectorXd result = Eigen::VectorXd::Zero(phi.size());
+    for (size_t kk = 0; kk < n_h_xy.size(); ++kk) {
+      result += dV_dx(phi, T + n_h_xy[kk] * h) * coeff_xy[kk] / h;
+    }
+    return result;
+  }
+
   // std::vector<double> get_4d_params() const {
   //   return {g_sq, gp_sq, v, m_s, muh_sq, lambda_h, lambda_hs, lambda_s, yt_sq};
   // }

@@ -464,7 +464,6 @@ phase_end_descriptor PhaseFinder::trace_minimum(Point start, double tstop,
     const Eigen::VectorXd x1 = polish.x;
     const double v1 = polish.potential;
     const Eigen::MatrixXd h1 = P.d2V_dx2(x1, t1);
-    const Eigen::VectorXd dxdt1 = dx_min_dt(h1, x1, t1);
 
     // If Hessian singular, phase may be ending
     if (check_hessian_singular) {
@@ -512,6 +511,10 @@ phase_end_descriptor PhaseFinder::trace_minimum(Point start, double tstop,
         }
       }
     }
+
+    // Only solve for dx/dT once the Hessian checks have passed: near a phase end the Hessian is
+    // (nearly) singular and the solve can fail, but those checks shrink the step instead.
+    const Eigen::VectorXd dxdt1 = dx_min_dt(h1, x1, t1);
 
     // Check the change in minimum field values when we changed temperature by dt
     // to that expected from derivatives
