@@ -212,10 +212,10 @@ public:
     const double higgsSqZeroT = get_scalar_masses_sq(phi, xi)[0];
     const double T2 = T * T;
     const double T2forH = bUseBoltzmannSuppression
-        ? (T2 == 0. || std::abs(higgsSqZeroT / T2) >= MAX_BOLTZ_EXP
-               ? 0.
-               : T2 * std::exp(-std::abs(higgsSqZeroT / T2)))
-        : T2;
+                              ? (T2 == 0. || std::abs(higgsSqZeroT / T2) >= MAX_BOLTZ_EXP
+                                     ? 0.
+                                     : T2 * std::exp(-std::abs(higgsSqZeroT / T2)))
+                              : T2;
     const double higgsSq = higgsSqZeroT + T2forH * (lambda / 4. + g * g + (g * g + g1 * g1) / 16. + yt * yt / 4.);
     return {higgsSq};
   }

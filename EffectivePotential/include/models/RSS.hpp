@@ -307,7 +307,8 @@ public:
     }
 
     const double dVCWdh = bUseGoldstoneResummation
-        ? cw_without_goldstone(phi, CWOrder::Gradient, false).gradient[0] : 0.;
+                              ? cw_without_goldstone(phi, CWOrder::Gradient, false).gradient[0]
+                              : 0.;
     const double mass = (dV0mdh(phi) + dVCWdh) / phi[0];
 
     // thermal_corrections[0] = bUseBoltzmannSuppression ? (T2 == 0. || mass/T2 > MAX_BOLTZ_EXP ? 0. : thermal_corrections[0]*exp(-mass/T2))
@@ -554,7 +555,7 @@ protected:
 
     ScalarSpectrum result;
     result.masses << mhh * cos_sq + mhs * sin_2theta + mss * sin_sq,
-                     mhh * sin_sq - mhs * sin_2theta + mss * cos_sq;
+        mhh * sin_sq - mhs * sin_2theta + mss * cos_sq;
     result.eigenvectors << cosine, -sine, sine, cosine;
     return result;
   }
@@ -565,7 +566,9 @@ protected:
     Eigen::Matrix2d higgs_third = Eigen::Matrix2d::Zero();
   };
 
-  enum class CWOrder { Gradient, Hessian, HiggsThird };
+  enum class CWOrder { Gradient,
+                       Hessian,
+                       HiggsThird };
 
   struct CWWeights {
     double first;
@@ -655,14 +658,12 @@ protected:
               if (order < CWOrder::HiggsThird) {
                 continue;
               }
-              result.higgs_third(i, j) += slope(a, b) * (first[0](a, b) * mass_hessian(a, b)
-                  + second[i](a, b) * first[j](a, b) + first[i](a, b) * second[j](a, b));
+              result.higgs_third(i, j) += slope(a, b) * (first[0](a, b) * mass_hessian(a, b) + second[i](a, b) * first[j](a, b) + first[i](a, b) * second[j](a, b));
               for (int c = 0; c < 2; ++c) {
                 const int lower_count = a + b + c;
                 const double divided_difference = a == b && b == c ? 0.5 * weights[a].third
-                                                                  : curvature[lower_count - 1];
-                result.higgs_third(i, j) += 2. * divided_difference
-                    * first[0](a, b) * first[i](b, c) * first[j](c, a);
+                                                                   : curvature[lower_count - 1];
+                result.higgs_third(i, j) += 2. * divided_difference * first[0](a, b) * first[i](b, c) * first[j](c, a);
               }
             }
           }
@@ -688,8 +689,7 @@ protected:
           const double second_mass = first_mass / h;
           result.hessian(0, 0) += dof * (weight.first * second_mass + weight.second * square(first_mass));
           if (order >= CWOrder::HiggsThird) {
-            result.higgs_third(0, 0) += dof * (3. * weight.second * first_mass * second_mass
-                                               + weight.third * first_mass * square(first_mass));
+            result.higgs_third(0, 0) += dof * (3. * weight.second * first_mass * second_mass + weight.third * first_mass * square(first_mass));
           }
         }
       }
@@ -723,8 +723,7 @@ protected:
       const Eigen::Vector2d self_energy_gradient = (cw.hessian.col(0) - self_energy * higgs_axis) / h;
       mass.value += self_energy;
       mass.gradient += self_energy_gradient;
-      mass.hessian += (cw.higgs_third - higgs_axis * self_energy_gradient.transpose()
-                                     - self_energy_gradient * higgs_axis.transpose()) / h;
+      mass.hessian += (cw.higgs_third - higgs_axis * self_energy_gradient.transpose() - self_energy_gradient * higgs_axis.transpose()) / h;
     }
     return mass;
   }
@@ -756,12 +755,14 @@ protected:
     lh = (mh2 * cosSqTheta_vev + ms2 * sinSqTheta_vev + gradient[0] / vh - hessian(0, 0)) /
          (8. * square(vh));
     ls = (mh2 * sinSqTheta_vev + ms2 * cosSqTheta_vev + c1 * square(vh) / vs -
-          3. * b3 * vs + gradient[1] / vs - hessian(1, 1)) / (8. * square(vs));
+          3. * b3 * vs + gradient[1] / vs - hessian(1, 1)) /
+         (8. * square(vs));
     c2 = ((mh2 - ms2) * sin2Theta_vev - 4. * c1 * vh - 2. * hessian(0, 1)) /
          (8. * vh * vs);
     muh_sq_tree_EWSB = -2. * lh * square(vh) - c1 * vs - c2 * square(vs);
     mus_sq_tree_EWSB = -(4. * ls * vs * square(vs) + c1 * square(vh) +
-                       2. * c2 * square(vh) * vs + 3. * b3 * square(vs)) / (2. * vs);
+                         2. * c2 * square(vh) * vs + 3. * b3 * square(vs)) /
+                       (2. * vs);
     muh_sq = muh_sq_tree_EWSB - gradient[0] / (2. * vh);
     mus_sq = mus_sq_tree_EWSB - gradient[1] / (2. * vs);
   }
