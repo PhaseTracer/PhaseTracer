@@ -22,12 +22,14 @@
  * High temperature expansion of the real scalar singlet extension of the Standard Model, not assuming Z2 symmetry.
  */
 
+#include "RSS.hpp"
 #include "one_loop_potential.hpp"
 #include "pow.hpp"
 #include "SM_parameters.hpp"
 
+#include <stdexcept>
 #include <vector>
-#include <Eigen/Eigenvalues>
+#include <eigen3/Eigen/Eigenvalues>
 #include <iostream>
 #include <iomanip>
 #include <math.h>
@@ -60,6 +62,10 @@ public:
     init();
   }
 
+  explicit RSS_HT(const std::vector<double> &point) : RSS_HT() {
+    setParameters(point);
+  }
+
   /** Used to consider a new potential without creating a new model object. */
   void setParameters(double muh_sq_, double mus_sq_, double lh_, double ls_, double c1_, double c2_, double b3_, double vs_, double ms_, double theta_) {
     muh_sq = muh_sq_;
@@ -81,8 +87,15 @@ public:
   }
 
   void setParameters(std::vector<double> params) override {
-    if (params.size() != 10) {
-      std::cerr << "Called RSS_HT::setParameters with the wrong number of parameters: got " << params.size() << ", expected 10." << std::endl;
+    if (params.size() != 5 && params.size() != 10) {
+      throw std::invalid_argument("RSS_HT expects 5 spectrum inputs or 10 fitted parameters");
+    }
+    set_spectrum_inputs(params);
+    if (params.size() == 5) {
+      if (vs == 0.) {
+        throw std::invalid_argument("RSS_HT spectrum fit requires a nonzero singlet VEV");
+      }
+      set_coefficients_from_vevs_masses_and_mixing(Eigen::Vector2d::Zero(), Eigen::Matrix2d::Zero());
       return;
     }
 
@@ -90,18 +103,11 @@ public:
     mus_sq = params[6];
     lh = params[7];
     ls = params[8];
-    c1 = params[0];
     c2 = params[9];
-    b3 = params[1];
-    vs = params[3];
-    ms2 = params[4] * params[4];
-    theta_vev = params[2];
+  }
 
-    cos2Theta_vev = std::cos(2 * theta_vev);
-    sin2Theta_vev = std::sin(2 * theta_vev);
-    cosSqTheta_vev = std::cos(theta_vev);
-    cosSqTheta_vev *= cosSqTheta_vev;
-    sinSqTheta_vev = 1 - cosSqTheta_vev;
+  std::vector<double> get_parameter_point() const override {
+    return {c1, b3, theta_vev, vs, std::sqrt(ms2), muh_sq, mus_sq, lh, ls, c2};
   }
 
   void printParameters() const override {
@@ -133,6 +139,9 @@ public:
 
     return vev;
   }
+
+  // V omits the field-independent radiation term for the SM and the singlet.
+  double get_raddof() const override { return 107.75; }
 
   double V(Eigen::VectorXd phi, double T) const override {
     double h = phi[0];
