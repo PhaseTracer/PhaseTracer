@@ -776,7 +776,7 @@ protected:
   void fit_parameters_at_one_loop() {
     set_coefficients_from_vevs_masses_and_mixing(Eigen::Vector2d::Zero(), Eigen::Matrix2d::Zero());
     const auto vacuum = get_EW_VEV();
-    for (int i = 0; i < 50; ++i) {
+    for (int i = 0; i < 200; ++i) {
       const auto previous = fitted_coefficients();
       const auto loop = cw_derivatives_for_fit(vacuum);
       set_coefficients_from_vevs_masses_and_mixing(loop.gradient, loop.hessian);
