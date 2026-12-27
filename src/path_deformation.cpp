@@ -37,16 +37,10 @@ SplinePath::SplinePath(EffectivePotential::Potential &potential,
                        bool extend_to_minima_,
                        bool reeval_distances_,
                        std::size_t V_spline_samples) : P(potential), T(T_), pts(pts_), nphi(potential.get_n_scalars()), num_nodes(pts_.size()),
-                                                       extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_) {
+                                                       extend_to_minima(extend_to_minima_), reeval_distances(reeval_distances_), use_V_spline(V_spline_samples != 0) {
 
-  if (V_spline_samples < 2) {
-    throw std::invalid_argument("V_spline_samples must include at least two endpoints");
-  }
-  const auto intervals = V_spline_samples - 1;
-  const auto padding_samples = intervals / 5;
-  const auto max_samples = static_cast<std::size_t>(std::numeric_limits<alglib::ae_int_t>::max());
-  if (V_spline_samples > max_samples || padding_samples > (max_samples - V_spline_samples) / 2) {
-    throw std::invalid_argument("V_spline_samples plus padding exceeds the spline size limit");
+  if (V_spline_samples == 1) {
+    throw std::invalid_argument("V_spline_samples must be zero or include at least two endpoints");
   }
 
   // 1. Find derivs
@@ -120,15 +114,66 @@ SplinePath::SplinePath(EffectivePotential::Potential &potential,
     set_path_tck(pdist);
   }
 
-  // Make the potential spline.
+  if (!use_V_spline) {
+    return;
+  }
+
+  // Include both endpoints and pad by up to 20% with the same spacing.
+  const auto intervals = V_spline_samples - 1;
+  const auto padding_samples = intervals / 5;
+  const auto max_samples = static_cast<std::size_t>(std::numeric_limits<alglib::ae_int_t>::max());
+  if (V_spline_samples > max_samples || padding_samples > (max_samples - V_spline_samples) / 2) {
+    throw std::invalid_argument("V_spline_samples plus padding exceeds the spline size limit");
+  }
+  std::vector<double> knots;
+  const auto initial_samples = V_spline_samples + 2 * padding_samples;
+  knots.reserve(initial_samples);
+  for (std::size_t i = 0; i < initial_samples; ++i) {
+    knots.push_back(length * ((static_cast<double>(i) - padding_samples) / intervals));
+  }
+
+  // Resolve narrow barriers using the potential along the path.
+  constexpr int samples_per_barrier = 10;
+  const double spacing = length / intervals;
+  const double V_false = P.V(vecp(length), T);
+  double left = std::max(0., length - samples_per_barrier * spacing);
+  double right = length;
+  if (P.V(vecp(left), T) <= V_false) {
+    // Find the point on the true-vacuum side of the barrier where V = V_false.
+    while (right - left > length * 1e-12) {
+      const double midpoint = left + 0.5 * (right - left);
+      if (P.V(vecp(midpoint), T) > V_false) {
+        right = midpoint;
+      } else {
+        left = midpoint;
+      }
+    }
+    const double width = length - right;
+    if (width > 0.) {
+      const double step = width / samples_per_barrier;
+      // Add knots across the barrier and on either side, within the original grid.
+      for (int i = -2 * samples_per_barrier; i <= samples_per_barrier; ++i) {
+        const double x = length + i * step;
+        const auto next = std::lower_bound(knots.begin(), knots.end(), x);
+        if (next != knots.begin() && next != knots.end() &&
+            *next - x > 0.05 * step && x - *(next - 1) > 0.05 * step) {
+          knots.insert(next, x);
+        }
+      }
+    }
+  }
+
+  // Fit the potential spline to the refined grid.
+  if (knots.size() > max_samples) {
+    throw std::invalid_argument("Refined potential spline exceeds the spline size limit");
+  }
   alglib::real_1d_array p_arr;
   alglib::real_1d_array v_arr;
-  const auto samples = static_cast<alglib::ae_int_t>(V_spline_samples + 2 * padding_samples);
+  const auto samples = static_cast<alglib::ae_int_t>(knots.size());
   p_arr.setlength(samples);
   v_arr.setlength(samples);
   for (alglib::ae_int_t i = 0; i < samples; ++i) {
-    // Include both endpoints and pad by up to 20% with the same spacing.
-    p_arr[i] = length * ((static_cast<double>(i) - padding_samples) / intervals);
+    p_arr[i] = knots[i];
     v_arr[i] = P.V(vecp(p_arr[i]), T);
   }
   alglib::spline1dbuildcubic(p_arr, v_arr, _V_tck);
@@ -277,17 +322,39 @@ Eigen::VectorXd SplinePath::vecp(double x) const {
   return vec;
 }
 
+Eigen::VectorXd SplinePath::path_derivative(double x, int order) const {
+  Eigen::VectorXd derivative(nphi);
+  for (std::size_t i = 0; i < nphi; ++i) {
+    double s, ds, d2s;
+    alglib::spline1ddiff(_path_tck[i], x, s, ds, d2s);
+    derivative[i] = order == 1 ? ds : d2s;
+  }
+  return derivative;
+}
+
 double SplinePath::V(double x) const {
+  if (!use_V_spline) {
+    return P.V(vecp(x), T);
+  }
   return alglib::spline1dcalc(_V_tck, x);
 }
 
 double SplinePath::dV(double x) const {
+  if (!use_V_spline) {
+    return P.dV_dx(vecp(x), T).dot(path_derivative(x, 1));
+  }
   double s, ds, d2s;
   alglib::spline1ddiff(_V_tck, x, s, ds, d2s);
   return ds;
 }
 
 double SplinePath::d2V(double x) const {
+  if (!use_V_spline) {
+    const Eigen::VectorXd phi = vecp(x);
+    const Eigen::VectorXd tangent = path_derivative(x, 1);
+    return tangent.dot(P.d2V_dx2(phi, T) * tangent) +
+           P.dV_dx(phi, T).dot(path_derivative(x, 2));
+  }
   double s, ds, d2s;
   alglib::spline1ddiff(_V_tck, x, s, ds, d2s);
   return d2s;

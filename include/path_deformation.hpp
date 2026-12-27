@@ -81,6 +81,8 @@ public:
   double get_path_length() const { return length; }
 
 private:
+  Eigen::VectorXd path_derivative(double x, int order) const;
+
   /* Calculates dy/dx to fourth-order using finite differences. */
   std::vector<Eigen::VectorXd> deriv14_const_dx(const std::vector<Eigen::VectorXd> &y, double dx = 1.) {
     const int ny = y.size();
@@ -106,6 +108,7 @@ private:
 
   std::vector<alglib::spline1dinterpolant> _path_tck;
   alglib::spline1dinterpolant _V_tck;
+  bool use_V_spline;
 
   EffectivePotential::Potential &P;
   double T;
@@ -165,7 +168,7 @@ private:
   PROPERTY(size_t, step_maxiter, 500);
   /* Maximum number of allowed deformation iterations */
   PROPERTY(size_t, path_maxiter, 20);
-  /* Number of potential-spline knots between the two endpoints, inclusive. */
+  /* Initial number of potential-spline knots between the two endpoints, inclusive. Zero evaluates the potential directly. */
   PROPERTY(size_t, V_spline_samples, SplinePath::default_V_spline_samples);
   /** Pass through the shooting settings **/
   /* The precision of field values after taking the logarithm */

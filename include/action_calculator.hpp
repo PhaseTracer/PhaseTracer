@@ -90,7 +90,7 @@ private:
   PROPERTY(size_t, PD_step_maxiter, 500);
   /** Maximum number of allowed deformation iterations */
   PROPERTY(size_t, PD_path_maxiter, 20);
-  /** Number of potential-spline knots between the two endpoints, inclusive. */
+  /** Initial number of potential-spline knots between the two endpoints, inclusive. Zero evaluates the potential directly. */
   PROPERTY(size_t, PD_V_spline_samples, SplinePath::default_V_spline_samples);
 
 public:
